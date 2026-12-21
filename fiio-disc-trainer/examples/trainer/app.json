@@ -1,0 +1,9 @@
+{
+    "schema_version": 1,
+    "name": "Trainer",
+    "icon": "icon.png",
+    "executable": "trainer",
+    "audio_mode": "self",
+    "power_manage": "y",
+    "long_press_exit": "y"
+}
