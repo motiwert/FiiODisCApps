@@ -1,75 +1,26 @@
-# FiiO DISC Apps
+# Plasma for FiiO SNOWSKY DISC
 
-Two independent apps for the **FiiO SNOWSKY DISC** round touchscreen. Use **Trainer** to practice a song in a different key or at a slower tempo. Use **Plasma** to turn music into a touch-responsive light show.
+Plasma turns music into glowing filaments on the DISC touchscreen. Bass expands the center and treble adds movement. Drag a finger across the globe to attract the light, or tap to toggle playback controls.
 
-| App | Download for the TF card | Source |
-| --- | --- | --- |
-| Trainer | [Trainer-BT-TF.zip](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-BT-TF.zip) | [Trainer source](fiio-disc-trainer/examples/trainer/) |
-| Plasma | [Plasma-BT-TF.zip](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-BT-TF.zip) | [Plasma source](fiio-disc-plasma/examples/plasma/) |
+![Plasma controls and touch response](Plasma.png)
 
-## Installation
+[Download Plasma for the TF card](downloads/Plasma-Plus-TF.zip) · [Watch a simulated demo](Plasma-demo.mp4) · [Bluetooth pairing guide](examples/plasma/Bluetooth.md)
 
-You need a SNOWSKY DISC running firmware with third-party app support and a microSD (TF) card.
+## Install
 
-1. Download either or both ZIP files above.
-2. Extract them to the root of the card. Merge the `apps` folders and keep each app's files together.
-3. On the DISC, open **File Browser** and select `apps/trainer/app.json` or `apps/plasma/app.json`.
-4. Confirm installation, then launch the app from the home screen.
+Use DISC firmware with third-party app support. Extract the download to the card root and open `apps/plasma/app.json` in File Browser. Confirm installation and launch Plasma. Start at low volume. Tap **Open** to choose a song. For Bluetooth, tap the Bluetooth icon first and select your headphones.
 
-Both apps play music directly from the card and support Hebrew filenames. Tap **Open** to browse your folders and select a track. Audio format support depends on the firmware decoder. Tap **Exit** to return to the stock player.
+Plasma contains flickering light. Avoid use if sensitive to flashing visuals. The app runs its own player. Bluetooth routing and touch were tested in simulation. Performance and pairing on physical hardware remain unverified.
 
-## Trainer
+## Build on Linux or WSL
 
-![Trainer showing pitch, speed and the Hebrew file browser](fiio-disc-trainer/Trainer-UI.png)
+Run the following from the repository root.
 
-Try practicing a song in **A minor** in **B minor** at three-quarter speed. Set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged.
-
-| Control | Range | Tap the value to reset |
-| --- | --- | --- |
-| Pitch | −6 to +6 semitones | 0 |
-| Speed | 50% to 150% in 5% steps | 100% |
-
-Hold **+** or **−** to adjust continuously. Large changes can introduce audible artifacts, especially on vocals and percussion.
-
-## Plasma
-
-![Plasma showing playback controls and filaments following a touch](fiio-disc-plasma/Plasma.png)
-
-Bass makes the center pulse. Treble adds movement to the filaments. Drag your finger across the globe to draw the light toward it, even when no music is playing. The controls hide during playback. Tap the globe to bring them back.
-
-[Watch the simulated Plasma demo](fiio-disc-plasma/Plasma-demo.mp4)
-
-> **Photosensitivity warning** — Plasma contains flickering light.
-
-## Bluetooth headphones and speakers
-
-The DISC closes the stock Bluetooth connection when a third-party app starts. Both apps can start Bluetooth again from their own controls.
-
-1. Lower the volume on your headphones or speaker and put it in pairing mode.
-2. Tap the **Bluetooth** icon between **Exit** and **Open**. Opening this screen stops playback.
-3. Select your device and wait for **Connected**. Tap **Back** and leave Bluetooth switched on.
-4. Check that the Bluetooth button is blue, then open a track or press **Play**.
-
-The apps use A2DP with the SBC codec and support pairing without a PIN. You may need to select your device again after restarting the app. Bluetooth compatibility can vary by firmware and receiver.
-
-## Build from source
-
-On Linux or WSL, run these commands from the root of this repository. The [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) supplies the MIPS cross-compiler and device libraries.
-
-```bash
+```sh
 git clone https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application.git ../disc-sdk
 git -C ../disc-sdk checkout 6289c1dde513f51773eb4c9e9f6382515e772755
-
-for app in trainer plasma; do
-    cp -R "fiio-disc-$app/examples/$app" ../disc-sdk/examples/
-    make -C "../disc-sdk/examples/$app" package
-done
+cp -R examples/plasma ../disc-sdk/examples/
+make -C ../disc-sdk/examples/plasma package
 ```
 
-Each build creates a card-ready `apps` folder under `../disc-sdk/examples/<app>/build/tfcard/`. See the [Trainer notes](fiio-disc-trainer/examples/trainer/README.md) and [Plasma notes](fiio-disc-plasma/examples/plasma/README.md) for test instructions and dependencies.
-
-## Feedback and credits
-
-[Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app name, DISC firmware version and steps to reproduce it. For audio issues, include the file format and whether you used wired or Bluetooth output.
-
-These are unofficial community apps based on the SDK's Wooden Fish example. See the third-party notices for [Trainer](fiio-disc-trainer/examples/trainer/notices/) and [Plasma](fiio-disc-plasma/examples/plasma/notices/).
+See [build and test notes](examples/plasma/README.md) and [third-party notices](examples/plasma/notices/).

@@ -1,0 +1,443 @@
+#include "music.h"
+#include "radio_ui.h"
+#include "audio_out.h"
+#include "disc_hw.h"
+#include "lvgl/lvgl.h"
+#include "fbdev.h"
+#include "evdev.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <getopt.h>
+#include <glob.h>
+#include <limits.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <unistd.h>
+
+#define SCREEN_SIZE 360
+#define TOUCH_NAME "cst816t"
+
+static lv_color_t pixels[SCREEN_SIZE * SCREEN_SIZE];
+static bool open_touch(const char *path)
+{
+    if (path)
+        return evdev_set_file(path);
+
+    glob_t devices = {0};
+    bool opened = false;
+    if (glob("/dev/input/event*", 0, NULL, &devices) == 0) {
+        for (size_t i = 0; i < devices.gl_pathc; ++i) {
+            char name[64] = {0};
+            int fd = open(devices.gl_pathv[i], O_RDONLY | O_CLOEXEC);
+            if (fd < 0)
+                continue;
+            int result = ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            close(fd);
+            if (result > 0 && strcmp(name, TOUCH_NAME) == 0) {
+                opened = evdev_set_file(devices.gl_pathv[i]);
+                break;
+            }
+        }
+    }
+    globfree(&devices);
+    return opened;
+}
+
+static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
+{
+    data->continue_reading = evdev_read(driver, data);
+}
+
+static uint32_t monotonic_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
+}
+
+LV_FONT_DECLARE(hebrew_14);
+LV_FONT_DECLARE(hebrew_20);
+static lv_font_t names14, names20;
+
+// Keep the file extension and folder icon anchored while LVGL reorders Hebrew runs.
+static void filename_style(lv_obj_t *label, const lv_font_t *font){
+    lv_obj_set_style_text_font(label,font,0);
+    lv_obj_set_style_base_dir(label,LV_BASE_DIR_LTR,0);
+}
+
+static volatile sig_atomic_t done;
+static void quit(int sig){ (void)sig; done=1; }
+#include "browser.h"
+#include "drag.h"
+static Listing files,browse;
+static size_t offset,index_now;
+static bool all;
+static lv_obj_t *player,*picker,*rows[5],*folder,*page_label,*filter;
+static int speed=100, pitch, volume=4;
+static disc_hw_audio *dac;
+static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol;
+static const char *error;
+static int bt_volume=4;
+enum { EXIT_APP, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+
+static lv_obj_t *buttons[ROW+5],*icons[5];
+static void enable(int id,bool active){
+    if(active) lv_obj_clear_state(buttons[id],LV_STATE_DISABLED);
+    else lv_obj_add_state(buttons[id],LV_STATE_DISABLED);
+}
+static void refresh(void){
+    enable(PLAY,files.count>0);
+    lv_obj_set_style_bg_color(buttons[OPEN],lv_color_hex(files.count?0x1e2b3e:0x65efca),0);
+    lv_obj_set_style_text_color(lv_obj_get_child(buttons[OPEN],0),lv_color_hex(files.count?0x76f4d1:0x081721),0);
+    enable(DOWN,pitch>-6); enable(UP,pitch<6);
+    enable(SLOW,speed>50); enable(FAST,speed<150);
+    bool wireless=audio_out_bluetooth_active();
+    int level=wireless?bt_volume:volume;
+    lv_obj_set_style_bg_color(buttons[BT],lv_color_hex(wireless?0x126bc9:0x233147),0);
+    enable(QUIETER,level>0); enable(LOUDER,level<10);
+    enable(PREV,files.count-files.first>1); enable(NEXT,files.count-files.first>1);
+    static const char *states[]={"Ready","Opening","Playing","Finished","Decoder unavailable","Unsupported or unreadable","Output error"};
+    music_status st=music_get_status();
+    lv_label_set_text(state,error ? error : !files.count ? "Tap Open to choose a track" : states[st]);
+    lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_STOP "  Stop":LV_SYMBOL_PLAY "  Play");
+    lv_label_set_text_fmt(value,pitch>0?" +%d":" %d",pitch);
+    lv_label_set_text_fmt(tempo_label,"%d%%",speed);
+    lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
+    if(files.count && strcmp(lv_label_get_text(track),leaf(files.entries[index_now].path)))
+        lv_label_set_text(track,leaf(files.entries[index_now].path));
+}
+
+static void show_page(void){
+    if(offset>(size_t)limit())offset=limit();
+    place_rows();
+    lv_label_set_text(folder,!browse.dir[0] || !strcmp(browse.dir,ROOT)?"TF card":leaf(browse.dir));
+    enable(LEFT,offset>0); enable(RIGHT,offset+4<browse.count);
+    enable(PARENT,strlen(browse.dir)>strlen(ROOT));
+    lv_label_set_text(filter,all?"Audio only":"Show all");
+    lv_label_set_text_fmt(page_label,"%d-%d / %d",(int)offset+1,(int)(offset+4<browse.count?offset+4:browse.count),(int)browse.count);
+    for(int i=0;i<5;i++){
+        lv_obj_t *button=lv_obj_get_parent(rows[i]);
+        if(offset+i>=browse.count){
+            lv_obj_add_flag(button,LV_OBJ_FLAG_HIDDEN);
+            continue;
+        }
+        Entry e=browse.entries[offset+i];
+        lv_obj_clear_flag(button,LV_OBJ_FLAG_HIDDEN);
+        bool selected=files.count && !strcmp(e.path,files.entries[index_now].path);
+        lv_label_set_text(icons[i],e.folder?LV_SYMBOL_DIRECTORY:selected?LV_SYMBOL_OK:LV_SYMBOL_AUDIO);
+        lv_obj_set_style_text_color(icons[i],lv_color_hex(e.folder?0xffc276:0x62efcf),0);
+        lv_obj_set_style_bg_color(button,lv_color_hex(selected?0x12463f:0x1b283a),0);
+        lv_label_set_text(rows[i],leaf(e.path));
+    }
+    if(!browse.count) lv_label_set_text(page_label,"Empty");
+}
+static void navigate(const char *dir,bool mode){
+    if(!scan(&browse,dir,mode)){
+        lv_label_set_text(folder,"Cannot read folder");
+        return;
+    }
+    all=mode;
+    offset=0;
+    if(files.count && !strcmp(browse.dir,files.dir)){
+        for(size_t n=browse.first;n<browse.count;n++)
+            if(!strcmp(browse.entries[n].path,files.entries[index_now].path)) { offset=n/4*4; break; }
+    }
+    show_page();
+}
+static bool choose(int id){
+    if(id==OPEN){
+        lv_scr_load(picker);
+        navigate(browse.dir[0]?browse.dir:files.dir[0]?files.dir:ROOT,all);
+    }else if(id==CANCEL) lv_scr_load(player);
+    else if(id==PARENT){
+        if(strlen(browse.dir)>strlen(ROOT)){
+            char path[PATH_MAX];
+            strcpy(path,browse.dir);
+            *strrchr(path,'/')=0;
+            navigate(path,all);
+        }
+    }else if(id==FILTER) navigate(browse.dir[0]?browse.dir:ROOT,!all);
+    else if(id==LEFT || id==RIGHT){
+        if(id==LEFT) offset=offset>4?offset-4:0;
+        if(id==RIGHT && offset+4<browse.count) offset+=4;
+        show_page();
+    }else{
+        size_t n=offset+id-ROW;
+        if(n>=browse.count) return false;
+        Entry e=browse.entries[n];
+        if(e.folder) navigate(e.path,all);
+        else{
+            music_stop();
+            release(&files);
+            files=browse;
+            browse=(Listing){0};
+            index_now=n;
+            lv_scr_load(player);
+            return true;
+        }
+    }
+    return false;
+}
+
+static void clicked(lv_event_t *ev){
+    int id=(intptr_t)lv_event_get_user_data(ev);
+    static const unsigned levels[]={255,100,92,84,76,68,60,52,44,36,28};
+    if(id>=ROW && dragging)return;
+    if(id==PLAY && !files.count) return;
+    if(id>=OPEN){
+        if(!choose(id)) return;
+        id=PLAY;
+    }
+    switch(id){
+    case BT:
+        music_stop();
+        error=NULL;
+        radio_ui_open(player,&names20,true);
+        break;
+    case EXIT_APP: done=1; break;
+    case PREV: case NEXT:
+        if(!files.count) break;
+        music_stop();
+        error=NULL;
+        if(id==NEXT) index_now=index_now+1==files.count?files.first:index_now+1;
+        else index_now=index_now==files.first?files.count-1:index_now-1;
+        break;
+    case DOWN: case RESET: case UP:
+        if(id==RESET) pitch=0;
+        if(id==DOWN && pitch>-6) pitch--;
+        if(id==UP && pitch<6) pitch++;
+        set_pitch(pitch);
+        break;
+    case SLOW: case NORMAL: case FAST:
+        if(id==NORMAL) speed=100;
+        if(id==SLOW && speed>50) speed-=5;
+        if(id==FAST && speed<150) speed+=5;
+        set_speed(speed);
+        break;
+    case PLAY:
+        if(!files.count) break;
+        error=NULL;
+        if(music_get_status()==MUSIC_PLAYING || music_get_status()==MUSIC_OPENING)
+            music_stop();
+        else if(audio_out_bluetooth_active()){
+            if(music_play(NULL,files.entries[index_now].path)) error="BT start failed";
+        }else if(!dac && disc_hw_audio_open(&dac,44100)!=0){
+            dac=NULL;
+            error="DAC unavailable";
+        }else if(music_play(dac,files.entries[index_now].path)) error="Start failed";
+        break;
+    case QUIETER: case LOUDER:
+        if(music_get_status()==MUSIC_OPENING) break;
+        if(audio_out_bluetooth_active()){
+            if(id==QUIETER && bt_volume>0) bt_volume--;
+            if(id==LOUDER && bt_volume<10) bt_volume++;
+            audio_out_bt_level(bt_volume);
+            break;
+        }
+        if(id==QUIETER && volume>0) volume--;
+        if(id==LOUDER && volume<10) volume++;
+        music_set_attenuation(levels[volume]);
+        if(dac && disc_hw_audio_set_attenuation(dac,levels[volume],levels[volume]))
+            error="Volume error";
+        break;
+    }
+    refresh();
+}
+
+static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
+    lv_obj_t *parent=lv_scr_act();
+    if(id>=0){
+        parent=lv_btn_create(parent);
+        buttons[id]=parent;
+        lv_obj_set_size(parent,w,h);
+        lv_obj_align(parent,LV_ALIGN_CENTER,x,y);
+        bool pitch_row=id==DOWN||id==UP||id==RESET;
+        bool speed_row=id==SLOW||id==FAST||id==NORMAL;
+        unsigned bg=id==PLAY?0x65efca:pitch_row?0x133c3b:speed_row?0x352e50:0x1e2b3e;
+        lv_obj_set_style_radius(parent,id>=ROW?14:h/2,0);
+        lv_obj_set_style_bg_color(parent,lv_color_hex(bg),0);
+        lv_obj_set_style_bg_color(parent,lv_color_hex(0x46627a),LV_STATE_PRESSED);
+        lv_obj_set_style_opa(parent,LV_OPA_60,LV_STATE_DISABLED);
+        lv_obj_set_style_shadow_width(parent,0,0);
+        lv_obj_set_style_pad_all(parent,0,0);
+        bool repeat=id==DOWN||id==UP||id==FAST||id==SLOW;
+        lv_obj_add_event_cb(parent,clicked,repeat?LV_EVENT_PRESSED:LV_EVENT_CLICKED,(void *)(intptr_t)id);
+        if(repeat) lv_obj_add_event_cb(parent,clicked,LV_EVENT_LONG_PRESSED_REPEAT,(void *)(intptr_t)id);
+    }
+    lv_obj_t *l=lv_label_create(parent);
+    lv_label_set_text(l,caption);
+    bool center=id==RESET||id==NORMAL;
+    lv_obj_set_style_text_font(l,center?&lv_font_montserrat_24:h==14||id==FILTER?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
+    unsigned fg=id==PLAY?0x081721:id==RESET||id==DOWN||id==UP||id==OPEN?0x76f4d1:
+        id==NORMAL||id==SLOW||id==FAST?0xd2baff:h==14?0xaac2dc:0xf5f8ff;
+    lv_obj_set_style_text_color(l,lv_color_hex(fg),0);
+    if(center){
+        lv_obj_t *title=lv_label_create(parent);
+        lv_label_set_text(title,id==RESET?"PITCH":"SPEED");
+        lv_obj_set_style_text_font(title,&lv_font_montserrat_14,0);
+        lv_obj_set_style_text_color(title,lv_color_hex(fg),0);
+        lv_obj_align(title,LV_ALIGN_LEFT_MID,15,0);
+        lv_obj_align(l,LV_ALIGN_RIGHT_MID,-14,0);
+        return l;
+    }
+    lv_obj_align(l,LV_ALIGN_CENTER,id>=0?0:x,id>=0?0:y);
+    return l;
+}
+
+static void build_ui(void){
+    lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x0b1220),0);
+    lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);
+    item("Exit",-69,-130,62,42,EXIT_APP);
+    item(LV_SYMBOL_BLUETOOTH,-7,-130,50,42,BT);
+    item("Open",61,-130,74,42,OPEN);
+    track=item("Trainer",0,-94,0,20,-1);
+    names14=lv_font_montserrat_14; names14.fallback=&hebrew_14;
+    names20=lv_font_montserrat_20; names20.fallback=&hebrew_20;
+    filename_style(track,&names20);
+    lv_obj_set_width(track,248);
+    lv_label_set_long_mode(track,LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(track,LV_TEXT_ALIGN_CENTER,0);
+    item(LV_SYMBOL_MINUS,-119,-53,56,50,DOWN);
+    value=item("0",0,-53,168,50,RESET);
+    item(LV_SYMBOL_PLUS,119,-53,56,50,UP);
+    item(LV_SYMBOL_MINUS,-119,3,56,50,SLOW);
+    tempo_label=item("100%",0,3,168,50,NORMAL);
+    item(LV_SYMBOL_PLUS,119,3,56,50,FAST);
+    state=item("",0,39,0,14,-1);
+    item(LV_SYMBOL_PREV,-100,76,56,50,PREV);
+    play=item("Play",0,76,128,50,PLAY);
+    item(LV_SYMBOL_NEXT,100,76,56,50,NEXT);
+    item(LV_SYMBOL_MINUS,-65,130,46,44,QUIETER);
+    vol=item("",0,130,0,20,-1);
+    item(LV_SYMBOL_PLUS,65,130,46,44,LOUDER);
+    player=lv_scr_act();
+    picker=lv_obj_create(NULL);
+    lv_scr_load(picker);
+    lv_obj_clear_flag(picker,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(picker,lv_color_hex(0x0b1220),0);
+    item(LV_SYMBOL_LEFT " Back",-46,-132,100,44,CANCEL);
+    item(LV_SYMBOL_UP " Up",54,-132,84,44,PARENT);
+    folder=item("TF card",0,-96,0,14,-1);
+    filename_style(folder,&names14);
+    lv_obj_set_width(folder,250);
+    lv_label_set_long_mode(folder,LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(folder,LV_TEXT_ALIGN_CENTER,0);
+    begin_list(6,44,&offset,&browse.count,show_page);
+    for(int i=0;i<5;i++){
+        rows[i]=item("",0,-62+45*i,292,41,ROW+i);
+        attach_row(buttons[ROW+i],i,0,0);
+        icons[i]=lv_label_create(buttons[ROW+i]);
+        lv_obj_set_style_text_font(icons[i],&lv_font_montserrat_20,0);
+        lv_obj_align(icons[i],LV_ALIGN_LEFT_MID,13,0);
+        lv_obj_align(rows[i],LV_ALIGN_LEFT_MID,46,0);
+        filename_style(rows[i],&names20);
+        lv_obj_set_width(rows[i],234);
+        lv_label_set_long_mode(rows[i],LV_LABEL_LONG_SCROLL_CIRCULAR);
+    }
+    item(LV_SYMBOL_LEFT,-88,119,54,44,LEFT);
+    item(LV_SYMBOL_RIGHT,88,119,54,44,RIGHT);
+    page_label=item("",0,105,0,14,-1);
+    filter=item("Show all",0,139,114,42,FILTER);
+    show_page();
+    lv_scr_load(player);
+    refresh();
+}
+
+int main(void){
+    signal(SIGTERM,quit);
+    signal(SIGINT,quit);
+    const char *touch_path=NULL;
+    int result = -1;
+    struct fb_var_screeninfo original;
+    int framebuffer = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    if (framebuffer < 0) {
+        perror("open /dev/fb0");
+        return -1;
+    }
+    if (ioctl(framebuffer, FBIOGET_VSCREENINFO, &original) < 0) {
+        perror("FBIOGET_VSCREENINFO");
+        close(framebuffer);
+        return -1;
+    }
+    if (original.xres != SCREEN_SIZE || original.yres != SCREEN_SIZE ||
+        original.bits_per_pixel != 32 || original.yres_virtual < 2 * SCREEN_SIZE) {
+        fprintf(stderr, "Expected a 360x360 32-bit framebuffer with two pages\n");
+        close(framebuffer);
+        return -1;
+    }
+    if (!open_touch(touch_path)) {
+        fprintf(stderr, "Cannot open touch device: %s\n", touch_path ? touch_path : TOUCH_NAME);
+        close(framebuffer);
+        return -1;
+    }
+
+    lv_init();
+    fbdev_init();
+    if (!fbdev_is_ready()) {
+        fprintf(stderr, "Framebuffer page flipping is unavailable\n");
+        goto cleanup;
+    }
+
+    lv_disp_draw_buf_t buffer;
+    lv_disp_draw_buf_init(&buffer, pixels, NULL, SCREEN_SIZE * SCREEN_SIZE);
+    lv_disp_drv_t display;
+    lv_disp_drv_init(&display);
+    display.draw_buf = &buffer;
+    display.flush_cb = fbdev_flush;
+    display.hor_res = SCREEN_SIZE;
+    display.ver_res = SCREEN_SIZE;
+    display.rotated = LV_DISP_ROT_180;
+    display.sw_rotate = 1;
+    if (!lv_disp_drv_register(&display))
+        goto cleanup;
+
+    lv_indev_drv_t touch;
+    lv_indev_drv_init(&touch);
+    touch.type = LV_INDEV_TYPE_POINTER;
+    touch.read_cb = read_touch;
+    if (!lv_indev_drv_register(&touch))
+        goto cleanup;
+
+    music_set_attenuation(76);
+    build_ui();
+    if(radio_restore(&bt_volume))radio_ui_open(player,&names20,true);
+    unsigned route=audio_out_route_version();
+    music_status last=MUSIC_STOPPED;
+    uint32_t previous=monotonic_ms();
+    while(!done && fbdev_is_ready()){
+        uint32_t now=monotonic_ms();
+        lv_tick_inc(now-previous);
+        previous=now;
+        radio_ui_poll();
+        unsigned current=audio_out_route_version();
+        if(current!=route){
+            route=current;
+            music_stop();
+            refresh();
+        }
+        music_status st=music_get_status();
+        if(last!=st){last=st;refresh();}
+        lv_timer_handler();
+        usleep(5000);
+    }
+    result=0;
+cleanup:
+    music_stop();
+    radio_ui_close();
+    if(dac) disc_hw_audio_close(dac);
+    release(&files); release(&browse);
+    evdev_close();
+    fbdev_exit();
+    ioctl(framebuffer,FBIOPAN_DISPLAY,&original);
+    close(framebuffer);
+    return result;
+}
