@@ -81,6 +81,6 @@ These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFan
 
 ## License
 
-This repository's `LICENSE` (MIT License) applies only to the original code written for this project.
+The [MIT License](LICENSE) covers the original code written for these apps. Keep the copyright and permission notices with copies or substantial portions of that code.
 
-Third-party components, toolchains, and vendor files are governed by their own licenses and terms—see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details. In particular, `libdisc_hw.so.1` is a prebuilt binary without source code, and any redistribution of vendor files or cross-compilation toolchains must comply with their respective upstream terms.
+Third-party software and fonts have separate terms. The Theremin, Trainer and Plasma ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.
