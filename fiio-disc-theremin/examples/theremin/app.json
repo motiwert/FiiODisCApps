@@ -1,0 +1,9 @@
+{
+    "schema_version": 1,
+    "name": "Theremin",
+    "icon": "icon.png",
+    "executable": "theremin",
+    "audio_mode": "self",
+    "power_manage": "y",
+    "long_press_exit": "y"
+}
