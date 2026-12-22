@@ -26,7 +26,9 @@ If you already have the SDK, set `export SDK_ROOT=/path/to/snowsky_disc_third_pa
 VERIFY=1 ./scripts/build.sh
 ```
 
-Builds use fresh subdirectories under `dist/` and leave the SDK unchanged. Each ZIP in `dist/` contains a complete card-ready app. The build script never overwrites published packages. Verification checks package contents independently of ZIP timestamps. A different toolchain may produce different binaries.
+Builds use fresh subdirectories under `dist/` and leave the SDK unchanged. Each ZIP in `dist/` contains a complete card-ready app. The build script never overwrites published packages. Verification checks package contents independently of ZIP timestamps.
+
+For byte-for-byte verification, use the pinned toolchain with the SDK checkout at `/tmp/sdk` and set `SDK_ROOT=/tmp/sdk`. The linker embeds the absolute path to `crt1.o` in the executable, so the same SDK at another location can produce a different build ID.
 
 ## Test
 
@@ -47,7 +49,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
 | Both players | Short tracks, invalid decoder results, output errors, stopping at end of track, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
 | Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in all three audio apps |
-| Files | Copy, move, rename, interrupted reads, short copies, cancellation, folder boundaries, UTF-8 pagination, keyboard input and scrolling |
+| Files | Copy, move, rename, interrupted reads, cancellation, folder boundaries, UTF-8 pagination, keyboard input, scrolling, delete confirmation, replaced items, nonempty folders, PNG, progressive JPEG, BMP, GIF, transparency, scaling and invalid images |
 
 The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All four UIs run on simulated 360 × 360 displays.
 
@@ -60,6 +62,7 @@ Use a backed-up card and start at low volume. These checks require physical hard
 3. Pair a receiver, restart each audio app and check its saved volume. Turn the receiver off during playback. Check that the app remains responsive and that you can reconnect.
 4. In Theremin, slide on both axes, lift your finger and check for silence. Test wired and wireless output separately.
 5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.
+6. Open a transparent PNG, a JPEG, a BMP and a GIF in Files. Check the aspect ratio and the first GIF frame. Cancel deletion of a disposable file, then confirm deletion and check that only that file disappears. Try deleting a nonempty folder and verify that its contents remain.
 
 ## Update downloads
 

@@ -43,6 +43,7 @@ for app in theremin plasma trainer; do
 done
 echo "Testing Files"
 gcc "${common[@]}" "${flags[@]}" fiio-disc-files/examples/files/{test_files,hebrew_*}.c "$work/host.a" -lm -o "$work/files"
+cp -R fiio-disc-files/examples/files/{testdata,icon.png} "$work/"
 (cd "$work" && ./files)
 gcc "${common[@]}" fiio-disc-plasma/examples/plasma/test_globe.c -lm -o "$work/globe"
 "$work/globe"

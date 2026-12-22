@@ -73,13 +73,15 @@ static void filename_style(lv_obj_t *label, const lv_font_t *font){
 static volatile sig_atomic_t done;
 static void quit(int sig){ (void)sig; done=1; }
 #include "storage.h"
+#include "preview.h"
 #include "drag.h"
 #include <sys/statvfs.h>
 static Listing list;
 static size_t first,selected;
 static char clip[PATH_MAX],source[PATH_MAX],target[PATH_MAX],namebuf[1024],message[256];
 static enum operation op,clipop;
-static enum view {HOME,ACTIONS,EDIT,READER,BUSY,ALERT,TOOLS} screen;
+static enum view {HOME,ACTIONS,EDIT,READER,BUSY,ALERT,TOOLS,CONFIRM_DELETE,LOADING,VIEWER} screen;
+static struct stat pending_delete;
 static enum view previous_view;
 static bool dirty,running;
 static pthread_t task;
@@ -89,7 +91,8 @@ static lv_obj_t *field,*progress;
 static off_t position;
 static const char *layouts[]={"abcdefghijklmnopqrstuvwxyz._","ABCDEFGHIJKLMNOPQRSTUVWXYZ._","1234567890-_.,()[]+!@#$%&='~","אבגדהוזחטיכלמנסעפצקרשתךםןףץ."};
 enum {EXIT=1,UP,BACK,TOOLS_BTN,PASTE,MKDIR,PREV,NEXT,ENTER,READ,RENAME_BTN,COPY_BTN,MOVE_BTN,
-      SAVE,MODE,SPACE,ERASE,CLEAR,CANCEL,ROOT_BTN,REFRESH,CLEAR_CLIP,DISMISS,ROW=50,MORE=60,KEY=100};
+      SAVE,MODE,SPACE,ERASE,CLEAR,CANCEL,ROOT_BTN,REFRESH,CLEAR_CLIP,DISMISS,
+      DELETE_BTN,DELETE_OK,VIEW_IMAGE,ROW=50,MORE=60,KEY=100};
 static void event(lv_event_t*);
 static void show(enum view v){screen=v;dirty=true;}
 static void alert(const char *s){
@@ -109,6 +112,24 @@ static void *work(void *unused){
     atomic_store(&finished,true);
     return NULL;
 }
+static void *load_image(void *unused){
+    (void)unused;
+    result=load_preview(source);
+    atomic_store(&finished,true);
+    return NULL;
+}
+static void start_job(enum view view){
+    atomic_store(&finished,false);
+    if(pthread_create(&task,NULL,view==LOADING?load_image:work,NULL)){
+        alert("Cannot start operation");return;
+    }
+    running=true;show(view);
+}
+static void open_image(const char *path){
+    strcpy(source,path);
+    lv_img_cache_invalidate_src(&preview);
+    start_job(LOADING);
+}
 static void poll_job(void){
     if(!running)return;
     if(!atomic_load(&finished)){
@@ -116,6 +137,15 @@ static void poll_job(void){
         return;
     }
     pthread_join(task,NULL);running=false;
+    if(screen==LOADING){
+        if(!result)show(VIEWER);
+        else{
+            show(ACTIONS);
+            alert(result==EFBIG?"Image too large":result==EILSEQ?
+                  "Invalid or unsupported image":strerror(result));
+        }
+        return;
+    }
     if(result){
         show(EDIT);
         alert(partial?"Incomplete folder copy.\nOriginal unchanged.":result==EEXIST?"Name already exists":result==EINVAL?"Invalid name or destination":strerror(result));
@@ -189,6 +219,7 @@ static void event(lv_event_t *ev){
         selected=first+id%10;
         Entry e=list.entries[selected];
         if(id<MORE&&e.folder)reload(e.path,NULL);
+        else if(id<MORE&&image_file(leaf(e.path)))open_image(e.path);
         else if(id<MORE && text_file(leaf(e.path))){
             strcpy(source,e.path);position=0;show(READER);
         }else show(ACTIONS);
@@ -197,7 +228,7 @@ static void event(lv_event_t *ev){
     switch(id){
     case EXIT:done=1;break;
     case DISMISS:show(previous_view);break;
-    case BACK:show(screen==READER?ACTIONS:HOME);break;
+    case BACK:show(screen==READER||screen==VIEWER||screen==CONFIRM_DELETE?ACTIONS:HOME);break;
     case UP:{
         char parent[PATH_MAX],old[PATH_MAX];
         strcpy(old,list.dir);strcpy(parent,old);
@@ -212,10 +243,28 @@ static void event(lv_event_t *ev){
         else if(id==NEXT)first+=4;else first=first>4?first-4:0;
         dirty=true;break;
     case ENTER:reload(list.entries[selected].path,NULL);break;
+    case VIEW_IMAGE:open_image(list.entries[selected].path);break;
     case READ:strcpy(source,list.entries[selected].path);position=0;show(READER);break;
     case COPY_BTN:case MOVE_BTN:
         strcpy(clip,list.entries[selected].path);clipop=id==COPY_BTN?COPY:MOVE;show(HOME);break;
     case RENAME_BTN:edit_name(RENAME,list.entries[selected].path);break;
+    case DELETE_BTN:{
+        if(screen!=ACTIONS)break;
+        int err=delete_info(list.entries[selected],&pending_delete);
+        if(err)alert("Cannot access item");
+        else show(CONFIRM_DELETE);
+        break;}
+    case DELETE_OK:{
+        if(screen!=CONFIRM_DELETE)break;
+        Entry e=list.entries[selected];
+        int err=delete_item(e,&pending_delete);
+        if(!err&&!strcmp(clip,e.path))clip[0]=0;
+        size_t old_first=first;
+        show(HOME);reload(list.dir,NULL);first=old_first;
+        if(err&&screen==HOME)
+            alert(err==ENOTEMPTY||err==EEXIST?"Folder is not empty":
+                  err==ESTALE||err==ENOENT?"Item changed or missing":strerror(err));
+        break;}
     case MKDIR:edit_name(NEW_DIR,"");break;
     case PASTE:edit_name(clipop,clip);break;
     case MODE:case SAVE:{
@@ -223,9 +272,8 @@ static void event(lv_event_t *ev){
         if(strlen(s)>=sizeof namebuf){alert("Name too long");break;}
         strcpy(namebuf,s);
         if(id==MODE){layout=(layout+1)%4;dirty=true;break;}
-        atomic_store(&finished,false);atomic_store(&cancel_copy,false);atomic_store(&copied_kib,0);
-        if(pthread_create(&task,NULL,work,NULL)){alert("Cannot start operation");break;}
-        running=true;show(BUSY);break;}
+        atomic_store(&cancel_copy,false);atomic_store(&copied_kib,0);
+        start_job(BUSY);break;}
     case CANCEL:atomic_store(&cancel_copy,true);break;
     case SPACE:lv_textarea_add_char(field,' ');break;
     case ERASE:lv_textarea_del_char(field);break;
@@ -236,6 +284,7 @@ static void event(lv_event_t *ev){
 #define INK 0x0b1422
 #define PANEL 0x203249
 #define GOLD 0xffc572
+#define RED 0xad3547
 #define WHITE 0xf5f8fd
 static lv_obj_t *item(const char *s,int x,int y,int w,int h,int id,unsigned color,bool small){
     lv_obj_t *p=lv_scr_act();
@@ -268,7 +317,8 @@ static void paint_files(void){
     for(int i=0;i<5&&first+i<list.count;i++){
         Entry e=list.entries[first+i];
         lv_label_set_text(names[i],leaf(e.path));
-        lv_label_set_text(symbols[i],e.folder?LV_SYMBOL_DIRECTORY:LV_SYMBOL_FILE);
+        lv_label_set_text(symbols[i],e.folder?LV_SYMBOL_DIRECTORY:
+                          image_file(leaf(e.path))?LV_SYMBOL_IMAGE:LV_SYMBOL_FILE);
         lv_obj_set_style_text_color(symbols[i],lv_color_hex(e.folder?GOLD:MINT),0);
     }
     if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
@@ -376,13 +426,36 @@ static void draw(void){
             else snprintf(info,sizeof info,"%lld bytes   %s",(long long)st.st_size,date);
             item(info,0,-54,288,0,0,WHITE,true);
         }
-        item(e.folder?"Open folder":"View text",0,-9,222,46,e.folder?ENTER:READ,MINT,false);
+        if(!e.folder&&image_file(leaf(e.path)))
+            item("View image",0,-9,222,46,VIEW_IMAGE,MINT,false);
+        else item(e.folder?"Open folder":"View text",0,-9,222,46,e.folder?ENTER:READ,MINT,false);
         item("Copy",-64,47,117,46,COPY_BTN,PANEL,false);
         item("Move",64,47,117,46,MOVE_BTN,PANEL,false);
-        item("Rename",0,105,180,46,RENAME_BTN,PANEL,false);
+        item("Rename",-61,101,112,44,RENAME_BTN,PANEL,false);
+        item("Delete",61,101,112,44,DELETE_BTN,RED,false);
+        break;}
+    case CONFIRM_DELETE:{
+        Entry e=list.entries[selected];
+        title(e.folder?"Delete folder?":"Delete file?",-99);
+        item(leaf(e.path),0,-54,296,0,0,WHITE,false);
+        item("This cannot be undone.",0,-15,284,0,0,GOLD,true);
+        // A repeated tap in the same place as Delete on the menu cancels.
+        item("Delete",0,35,166,46,DELETE_OK,RED,false);
+        item("Cancel",0,101,180,48,BACK,MINT,false);
         break;}
     case EDIT:editor();break;
     case READER:reader();break;
+    case LOADING:
+        title("Opening image...",-24);
+        item(leaf(source),0,20,284,0,0,WHITE,false);
+        break;
+    case VIEWER:{
+        back();title(leaf(source),-92);
+        lv_obj_t *image=lv_img_create(lv_scr_act());
+        lv_img_set_src(image,&preview);
+        lv_obj_align(image,LV_ALIGN_CENTER,0,24);
+        item(dimensions,0,145,180,0,0,WHITE,true);
+        break;}
     case BUSY:
         title(op==COPY?"Copying...":"Saving...",-60);
         item(namebuf,0,-15,288,0,0,WHITE,false);

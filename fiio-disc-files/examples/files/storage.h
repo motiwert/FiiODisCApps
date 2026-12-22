@@ -36,6 +36,24 @@ static int check_path(const char *path){
     }
     return 0;
 }
+static int delete_info(Entry e,struct stat *st){
+    if(!strcmp(e.path,ROOT))return EINVAL;
+    int err=check_path(e.path);
+    if(err)return err;
+    if(lstat(e.path,st))return errno;
+    return (e.folder?S_ISDIR(st->st_mode):S_ISREG(st->st_mode))?0:ESTALE;
+}
+static int delete_item(Entry e,const struct stat *confirmed){
+    // Recheck the card, path and selection after the user has read the prompt.
+    struct stat st;
+    int err=delete_info(e,&st);
+    if(err)return err;
+    if(st.st_dev!=confirmed->st_dev||st.st_ino!=confirmed->st_ino||
+       st.st_size!=confirmed->st_size||st.st_ctim.tv_sec!=confirmed->st_ctim.tv_sec||
+       st.st_ctim.tv_nsec!=confirmed->st_ctim.tv_nsec)return ESTALE;
+    // Let the filesystem reject nonempty folders, including hidden contents.
+    return (e.folder?rmdir(e.path):unlink(e.path))?errno:0;
+}
 static int move_new(const char *from,const char *to){
 #ifdef SYS_renameat2
     if(!syscall(SYS_renameat2,AT_FDCWD,from,AT_FDCWD,to,1))return 0;

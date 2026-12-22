@@ -10,11 +10,21 @@ Tap **...** beside a file or folder to see its size (files only), date and actio
 
 Tap the keyboard mode button to switch between lowercase, uppercase, numbers and Hebrew. Tap the input to place the cursor. Clear clears only the name field.
 
+## Delete a file or empty folder
+
+Tap **… → Delete**. Check the name, then tap **Cancel** to go back or **Delete** to remove the item permanently. There is no undo. Files refuses to delete a folder that contains anything, including hidden files. Deleting the item on the clipboard also clears the clipboard.
+
+## View files
+
+Tap a PNG, JPEG (`.jpg` or `.jpeg`), BMP or GIF file, or choose **… → View image**. The preview fits the picture to the screen and shows the original dimensions. GIF previews show the first frame. Tap **Back** to return to the file actions.
+
+The viewer accepts files up to 8 MiB, with up to 4,194,304 pixels and at most 4,096 pixels per side. The decoder has a 32 MiB memory limit. If an image exceeds these limits, try a smaller copy.
+
 Tap a common text file or choose View text from its menu. Drag within the text and use arrows between 1 KiB sections. The reader expects UTF-8. Other encodings and some characters may display incorrectly. Viewing is read-only.
 
 ## Limits and recovery
 
-Files operates under /tmp/sdcard and skips symbolic links. Only use a normal TF card with no other writers. Folder copies include hidden files and empty folders, with up to 48 nested levels. The copy screen shows whole MiB. Cancellation or a storage error can leave an incomplete destination folder with files already copied. Inspect it before retrying under a new name. Copying preserves file contents, not timestamps or permissions. No permanent delete operation is included. The clipboard is cleared on exit.
+Files operates under `/tmp/sdcard` and skips symbolic links. Only use a normal TF card with no other writers. Folder copies include hidden files and empty folders, with up to 48 nested levels. The copy screen shows whole MiB. Cancellation or a storage error can leave an incomplete destination folder with files already copied. Inspect it before retrying under a new name. Copies preserve file contents. Timestamps and permissions may change. The clipboard is cleared on exit.
 
 ## Build
 

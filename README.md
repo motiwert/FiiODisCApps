@@ -9,7 +9,7 @@ Four community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play
 | [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
-| [Files](fiio-disc-files/) | Manage folders, rename files and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
+| [Files](fiio-disc-files/) | Manage files and folders, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 
 ## Installation
 
@@ -52,9 +52,11 @@ Bass makes the center pulse. Treble adds movement to the filaments. Drag a finge
 
 ## Files
 
-![Files browser, file actions, keyboard and text reader](fiio-disc-files/Files.png)
+![Files browser, actions, delete confirmation and image preview](fiio-disc-files/Files.png)
 
-Tap **…** beside a file or folder to copy, move or rename it. Navigate to the destination and tap **Paste** or **Move here**. Files also creates folders, shows available space and opens UTF-8 text. The keyboard supports English and Hebrew.
+Tap a filename to read UTF-8 text or preview a PNG, JPEG, BMP or GIF image. GIF previews show the first frame. Files also creates folders, shows available space and supports English and Hebrew input.
+
+Tap **…** beside an item to copy, move or rename it. For a copy or move, navigate to the destination and tap **Paste** or **Move here**. To permanently remove a file or empty folder, choose **Delete**, check the name and confirm.
 
 Avoid moving installed app folders. An interrupted copy can leave a partial destination folder. See the [Files guide](fiio-disc-files/examples/files/README.md) before managing important files.
 
