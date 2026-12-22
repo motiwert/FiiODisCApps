@@ -13,6 +13,7 @@ Each current install package includes a folder at `apps/<name>/notices/`. You ca
 | FreeType | FreeType License (FTL) | `FTL.TXT` |
 | tinyalsa | BSD | `tinyalsa.txt` |
 | Noto fonts | SIL Open Font License 1.1 | `Noto-LICENSE.txt` |
+| [stb_image 2.34](https://github.com/nothings/stb/blob/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_image.h) (Files only) | MIT | `stb_image.txt` |
 
 Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
 
