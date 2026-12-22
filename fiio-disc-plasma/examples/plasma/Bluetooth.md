@@ -11,3 +11,9 @@ Extract the TF package into the card root. Replace the whole app folder includin
 This uses the SDK wooden_fish Bluetooth helper with BlueZ and BlueALSA in SBC A2DP source mode. Pairing requires a device that accepts pairing without a PIN. A new app session may require selecting the headphones again. If audio fails, disconnect and reconnect from the app and try a 44.1 kHz track. The indicator tracks the helper's reported connection and can be stale if the receiver powers off. The app does not automatically retry failed Bluetooth playback on the jack.
 
 Based on the SDK at https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application/tree/6289c1dde513f51773eb4c9e9f6382515e772755 . Firmware compatibility and actual headphone playback require testing on device. No firmware modification is required.
+
+## Reconnect on launch
+
+This version saves the last connected device address and app Bluetooth volume in .last-bt next to the executable on your writable card. Each app has its own setting. Connect once in this version, then exit normally while still connected. Keep the file when updating. The next launch opens Bluetooth and attempts to reconnect if the firmware still reports that device as paired. Tap Back after connection. Otherwise, wait for scanning and select the device. The firmware manages pairing keys. Bluetooth off or an explicit disconnect clears this app's saved device. Removing .last-bt with the app closed also resets it. Check the headphone volume before playing.
+
+Drag up and down in the audio browser for continuous scrolling or tap arrows to move four items. The counter shows the visible item range.

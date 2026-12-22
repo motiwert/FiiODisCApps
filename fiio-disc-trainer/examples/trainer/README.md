@@ -1,6 +1,6 @@
 # Trainer for SNOWSKY DISC
 
-Requires third-party app firmware with the FiiO decoder. Extract Trainer-BT-TF.zip to the TF card root, merging apps with any existing directory. Leave music in its existing folders. In File browser open apps/trainer/app.json and confirm installation. Launch Trainer from Home. Start with headphones off your ears and adjust the bottom volume controls cautiously.
+Requires third-party app firmware with the FiiO decoder. Extract Trainer-Plus-TF.zip to the TF card root, merging apps with any existing directory. Leave music in its existing folders. In File browser open apps/trainer/app.json and confirm installation. Launch Trainer from Home. Start with headphones off your ears and adjust the bottom volume controls cautiously.
 
 Tap Open to browse the card. Tap a folder to enter it, Up for its parent or Back to cancel. Use the arrows to change pages. Show all includes unfamiliar extensions. Tap a file to start playback immediately. On the player use < and > to select a neighboring file in that folder. This stops playback. Play starts at the beginning. The green + and - buttons transpose by one semitone even during playback. Tap the number to reset. For A minor to B minor select +2. Exit returns to the stock UI. Reopen after adding files.
 
@@ -12,7 +12,7 @@ This standalone player supports the DISC DAC and Bluetooth transmit. It cannot m
 
 ## Build in WSL
 
-Extract Trainer-BT-source.zip at the SDK root. Build with
+Copy this source directory to `examples/trainer` under the SDK root. Build with
 `make -C examples/trainer package`. Card files appear under examples/trainer/build/tfcard/apps. Use a Linux filesystem for the SDK if executable bits are lost. The bundled compiler on this build host required libisl.so.19 (Debian libisl19).
 
 Based on the wooden_fish example (decoder, PCM, display, input and build code) from https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application at 6289c1dde513f51773eb4c9e9f6382515e772755.
@@ -25,3 +25,5 @@ From examples/trainer run the host DSP test with
 The test substitutes a frequency counter for hardware output. It checks all 273 pitch and speed combinations, stereo equality, frame count and exact bypass at zero pitch and 100% speed.
 
 See [Bluetooth setup](Bluetooth.md) for wireless playback.
+
+The Plus version uses a 24-tap band-limited resampler, a raised-cosine crossfade and normalized stereo waveform matching. Neutral playback bypasses filtering. Large pitch or tempo changes can still color complex recordings and stretch percussion. The extra processing may be demanding for high sample rates. For host measurements run `gcc -O3 quality.c -lm -o build/quality && build/quality` after building.

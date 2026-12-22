@@ -1,26 +1,80 @@
-# Plasma for FiiO SNOWSKY DISC
+# FiiO DISC Apps
 
-Plasma turns music into glowing filaments on the DISC touchscreen. Bass expands the center and treble adds movement. Drag a finger across the globe to attract the light, or tap to toggle playback controls.
+Four community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show or organize your TF card.
 
-![Plasma controls and touch response](Plasma.png)
+**[Download all four apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
 
-[Download Plasma for the TF card](downloads/Plasma-Plus-TF.zip) · [Watch a simulated demo](Plasma-demo.mp4) · [Bluetooth pairing guide](examples/plasma/Bluetooth.md)
+| App | What it does | Install package | Code |
+| --- | --- | --- | --- |
+| [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
+| [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
+| [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
+| [Files](fiio-disc-files/) | Manage folders, rename files and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 
-## Install
+## Installation
 
-Use DISC firmware with third-party app support. Extract the download to the card root and open `apps/plasma/app.json` in File Browser. Confirm installation and launch Plasma. Start at low volume. Tap **Open** to choose a song. For Bluetooth, tap the Bluetooth icon first and select your headphones.
+Use DISC firmware with third-party app support and a backed-up microSD (TF) card. The ZIPs include compiled binaries and the files each app needs.
 
-Plasma contains flickering light. Avoid use if sensitive to flashing visuals. The app runs its own player. Bluetooth routing and touch were tested in simulation. Performance and pairing on physical hardware remain unverified.
+1. Download the combined ZIP or choose individual apps above.
+2. Extract to the card root. Merge the `apps` folder with any existing one. Keep the complete folder for each app, including any `disc-demo.sh` helper.
+3. On the DISC, open **File Browser** and select **apps → app name → app.json**. For example, open `apps/theremin/app.json`.
+4. Confirm installation for each app you want, then launch it from Home. Start at low volume.
 
-## Build on Linux or WSL
+To update, exit the app, copy the new files over the same folder and reinstall from its manifest. Preserve `.last-bt` if you want to keep the saved Bluetooth device.
 
-Run the following from the repository root.
+## Theremin
 
-```sh
-git clone https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application.git ../disc-sdk
-git -C ../disc-sdk checkout 6289c1dde513f51773eb4c9e9f6382515e772755
-cp -R examples/plasma ../disc-sdk/examples/
-make -C ../disc-sdk/examples/plasma package
-```
+![Theremin pitch guides and live note display](fiio-disc-theremin/Theremin.png)
 
-See [build and test notes](examples/plasma/README.md) and [third-party notices](examples/plasma/notices/).
+Start near the bottom of the pad. Slide right to raise pitch and up to increase volume. Lift your finger to fade out. The center starts at A4 (440 Hz). Rock your finger sideways for vibrato, tap **−** or **+** to change octave, and tap the tone name to switch between Classic, Pure and Reed.
+
+[Listen to the three tones](fiio-disc-theremin/Theremin.wav) · [Playing guide](fiio-disc-theremin/examples/theremin/README.md)
+
+## Trainer
+
+![Trainer pitch and speed controls and Hebrew file browser](fiio-disc-trainer/Trainer-UI.png)
+
+To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged.
+
+- Adjust pitch from −6 to +6 semitones and speed from 50% to 150% in 5% steps.
+- Hold either adjustment button to repeat. Tap the displayed value to reset that control.
+- Large changes can introduce audible artifacts, especially on vocals and percussion.
+
+## Plasma
+
+![Plasma music player and interactive light display](fiio-disc-plasma/Plasma.png)
+
+Bass makes the center pulse. Treble adds movement to the filaments. Drag a finger across the globe to attract the light, even in silence. The controls hide during playback. Tap the globe to show them again.
+
+[Watch the simulated demo](fiio-disc-plasma/Plasma-demo.mp4)
+
+> **Photosensitivity warning** — Plasma contains flickering light.
+
+## Files
+
+![Files browser, file actions, keyboard and text reader](fiio-disc-files/Files.png)
+
+Tap **…** beside a file or folder to copy, move or rename it. Navigate to the destination and tap **Paste** or **Move here**. Files also creates folders, shows available space and opens UTF-8 text. The keyboard supports English and Hebrew.
+
+Avoid moving installed app folders. An interrupted copy can leave a partial destination folder. See the [Files guide](fiio-disc-files/examples/files/README.md) before managing important files.
+
+## Music and Bluetooth
+
+Trainer and Plasma play directly from your card. Tap **Open** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
+
+The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Plasma and Theremin can connect to headphones or speakers using A2DP with SBC.
+
+1. Lower the receiver volume and put the device in pairing mode.
+2. Tap the Bluetooth icon near **Exit**. Opening this screen stops audio.
+3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
+4. Check for the blue Bluetooth button before playing. Use wired headphones for lower latency on Theremin.
+
+Each app remembers its last connected device on a writable card and tries to reconnect when launched. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver.
+
+## Development and support
+
+Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for installable ZIPs and `examples/<name>/` for C source, tests and third-party notices. The root [downloads](downloads/) folder contains the combined package. See [BUILDING.md](BUILDING.md) for the SDK revision, build scripts and host tests.
+
+All four packages have been rebuilt and compared with their source builds. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
+
+These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/) and [Files](fiio-disc-files/examples/files/notices/).

@@ -66,10 +66,10 @@ int main(){
  f=fopen(c,"w");assert(f);fputs("Practice notes\n\n01   Warm up in A minor\n02   Transpose to B minor\n03   Repeat at 75% speed\n\nשלום עולם\n",f);fclose(f);
  atomic_store(&cancel_copy,true);assert(apply(COPY,c,b,"Canceled",dest)==ECANCELED);
  atomic_store(&cancel_copy,false);
- build_ui();snap("/tmp/start.ppm");
- selected=3;show(ACTIONS);draw();snap("/tmp/play.ppm");
- edit_name(RENAME,c);draw();snap("/tmp/files.ppm");
- strcpy(source,c);show(READER);draw();snap("/tmp/read.ppm");
+ build_ui();snap("start.ppm");
+ selected=3;show(ACTIONS);draw();snap("actions.ppm");
+ edit_name(RENAME,c);draw();snap("keyboard.ppm");
+ strcpy(source,c);show(READER);draw();snap("reader.ppm");
  tap(BACK);tap(COPY_BTN);tap(PASTE);tap(CLEAR);tap(KEY+23);tap(KEY+26);tap(KEY+19);tap(KEY+23);tap(KEY+19);tap(SAVE);
  while(running){poll_job();usleep(1000);}
  assert(screen==HOME);assert(!join(a,ROOT,"x.txt"));assert(!access(a,F_OK));

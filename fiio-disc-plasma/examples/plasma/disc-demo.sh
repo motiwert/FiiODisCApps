@@ -234,6 +234,24 @@ bluetooth_scan() {
     emit STATUS 'Select a device'
 }
 
+bluetooth_resume() {
+    emit STATUS 'Reconnecting...'
+    bt info "$address" > "$result_file" 2>&1
+    if grep -q 'Paired: yes' "$result_file"; then
+        run bluetoothctl --timeout 12 connect "$address" >&2
+        bt info "$address" > "$result_file" 2>&1
+        if grep -q 'Connected: yes' "$result_file"; then
+            bt_link=$address
+            emit LINK "$address"
+            printf 'ROW\t%s\tpaired\tLast device\n' "$address"
+            emit STATUS 'Connected'
+            return
+        fi
+    fi
+    emit STATUS 'Searching...'
+    bluetooth_scan
+}
+
 bluetooth_connect() {
     if [ -n "$bt_link" ] && [ "$bt_link" != "$address" ]; then
         next_address=$address
@@ -321,6 +339,7 @@ while IFS="$separator" read -r operation address ssid password; do
     case "$address" in ''|??:??:??:??:??:??) ;; *) continue ;; esac
     case "$address" in *[!0-9a-fA-F:]*) continue ;; esac
     case "$operation" in
+        resume) bluetooth_resume ;;
         scan) "${mode}_scan" ;;
         connect) "${mode}_connect" ;;
         disconnect)

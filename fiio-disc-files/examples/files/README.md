@@ -18,6 +18,6 @@ Files operates under /tmp/sdcard and skips symbolic links. Only use a normal TF 
 
 ## Build
 
-Extract Files-source.zip to the SNOWSKY DISC SDK root and run `make -C examples/files package` in Linux or WSL. Output is in examples/files/build/tfcard. Uses the framebuffer and touch setup from the wooden_fish example at https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application/tree/6289c1dde513f51773eb4c9e9f6382515e772755 . The optional test_files.c uses a host build of SDK LVGL with a temporary card directory and mock display. It is excluded from the device executable.
+Copy this source directory to `examples/files` to the SNOWSKY DISC SDK root and run `make -C examples/files package` in Linux or WSL. Output is in examples/files/build/tfcard. Uses the framebuffer and touch setup from the wooden_fish example at https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application/tree/6289c1dde513f51773eb4c9e9f6382515e772755 . The optional test_files.c uses a host build of SDK LVGL with a temporary card directory and mock display. It is excluded from the device executable.
 
 Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. See notices for third-party attribution. Tested on simulated storage and display only.

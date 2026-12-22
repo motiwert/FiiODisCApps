@@ -241,6 +241,44 @@ static bool valid_address(const char *address)
     return true;
 }
 
+// Only a successful LINK enables reconnect. A deliberate disconnect disables it.
+static char prefs[PATH_MAX],last_device[18];
+static int *saved_level;
+static void remember(const char *address){
+    if(!*prefs)return;
+    if(!address || !*address){last_device[0]=0;unlink(prefs);return;}
+    if(!valid_address(address))return;
+    if(address!=last_device) strcpy(last_device,address);
+    char tmp[PATH_MAX+16];
+    snprintf(tmp,sizeof tmp,"%s.XXXXXX",prefs);
+    int fd=mkstemp(tmp);
+    if(fd<0)return;
+    int n=dprintf(fd,"%s %d\n",last_device,*saved_level);
+    int ok=n>0 && fsync(fd)==0;
+    if(close(fd)||!ok||rename(tmp,prefs))unlink(tmp);
+}
+bool radio_restore(int *level){
+    saved_level=level;
+    char path[PATH_MAX];
+    ssize_t n=readlink("/proc/self/exe",path,sizeof path-1);
+    if(n<1)return false;
+    path[n]=0;
+    char *slash=strrchr(path,'/');
+    if(!slash)return false;
+    *slash=0;
+    if(strlen(path)+sizeof "/.last-bt">sizeof prefs)return false;
+    strcpy(prefs,path);strcat(prefs,"/.last-bt");
+    int fd=open(prefs,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    if(fd<0)return false;
+    char buf[48],addr[18];int v;
+    n=read(fd,buf,sizeof buf-1);close(fd);
+    if(n<1)return false;
+    buf[n]=0;
+    if(sscanf(buf,"%17s %2d",addr,&v)!=2||!valid_address(addr)||v<0||v>10)return false;
+    strcpy(last_device,addr);*level=v;audio_out_bt_level(v);
+    return true;
+}
+
 static unsigned char decode_ssid_byte(const char **name)
 {
     const char *cursor = *name;
@@ -333,12 +371,17 @@ static void handle_line(void)
         return;
     *payload++ = '\0';
     if (strcmp(line, "READY") == 0) {
-        scan();
+        if(last_device[0]){
+            radio_entry entry={0};
+            strcpy(entry.address,last_device);
+            if(send_command("resume",&entry,NULL))lv_label_set_text(status,"Reconnecting...");
+        }else scan();
     } else if (strcmp(line, "ROW") == 0) {
         add_row(payload);
     } else if (strcmp(line, "LINK") == 0) {
         snprintf(connected, sizeof(connected), "%s", payload);
         // 曲目和敲击音效按这个地址打开 BlueALSA 的 a2dp PCM。
+        remember(connected);
         audio_out_set_bluetooth(connected);
         for (size_t index = 0; index < entry_count; ++index)
             show_entry_state(&entries[index]);
@@ -484,6 +527,7 @@ static void toggle_clicked(lv_event_t *event)
         if (!child_pid)
             enable_radio();
     } else {
+        remember(NULL);
         stop_radio("Turning off...");
     }
 }
@@ -643,6 +687,7 @@ void radio_ui_open(lv_obj_t *parent, const lv_font_t *font, bool bluetooth)
 
 void radio_ui_close(void)
 {
+    if(last_device[0])remember(last_device);
     reopen_pending = false;
     audio_out_set_bluetooth(NULL);
     stop_radio("Turning off...");

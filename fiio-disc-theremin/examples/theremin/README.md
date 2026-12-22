@@ -17,7 +17,7 @@ Extract Theremin-TF.zip to the card root. On a DISC with third-party app firmwar
 
 ## Building and testing
 
-Extract Theremin-source.zip into the [SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) root under Linux or WSL. This app uses the wooden_fish example's screen, PCM and radio support from commit 6289c1dde513f51773eb4c9e9f6382515e772755. Run the following commands from the SDK root.
+Copy this source directory to `examples/theremin` in the [SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) root under Linux or WSL. This app uses the wooden_fish example's screen, PCM and radio support from commit 6289c1dde513f51773eb4c9e9f6382515e772755. Run the following commands from the SDK root.
 
 ```bash
 make -C examples/theremin package

@@ -77,10 +77,11 @@ static void filename_style(lv_obj_t *label, const lv_font_t *font){
 static volatile sig_atomic_t done;
 static void quit(int sig){ (void)sig; done=1; }
 #include "browser.h"
+#include "drag.h"
 static Listing files,browse;
 static size_t offset,index_now;
 static bool all;
-static lv_obj_t *player,*picker,*rows[4],*folder,*page_label,*filter;
+static lv_obj_t *player,*picker,*rows[5],*folder,*page_label,*filter;
 static int speed=100, pitch, volume=4;
 static disc_hw_audio *dac;
 static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol;
@@ -88,7 +89,7 @@ static const char *error;
 static int bt_volume=4;
 enum { EXIT_APP, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
-static lv_obj_t *buttons[ROW+4],*icons[4];
+static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
     if(active) lv_obj_clear_state(buttons[id],LV_STATE_DISABLED);
     else lv_obj_add_state(buttons[id],LV_STATE_DISABLED);
@@ -116,12 +117,14 @@ static void refresh(void){
 }
 
 static void show_page(void){
+    if(offset>(size_t)limit())offset=limit();
+    place_rows();
     lv_label_set_text(folder,!browse.dir[0] || !strcmp(browse.dir,ROOT)?"TF card":leaf(browse.dir));
     enable(LEFT,offset>0); enable(RIGHT,offset+4<browse.count);
     enable(PARENT,strlen(browse.dir)>strlen(ROOT));
     lv_label_set_text(filter,all?"Audio only":"Show all");
-    lv_label_set_text_fmt(page_label,"%d / %d",(int)(offset/4+1),(int)((browse.count?browse.count+3:4)/4));
-    for(int i=0;i<4;i++){
+    lv_label_set_text_fmt(page_label,"%d-%d / %d",(int)offset+1,(int)(offset+4<browse.count?offset+4:browse.count),(int)browse.count);
+    for(int i=0;i<5;i++){
         lv_obj_t *button=lv_obj_get_parent(rows[i]);
         if(offset+i>=browse.count){
             lv_obj_add_flag(button,LV_OBJ_FLAG_HIDDEN);
@@ -164,7 +167,7 @@ static bool choose(int id){
         }
     }else if(id==FILTER) navigate(browse.dir[0]?browse.dir:ROOT,!all);
     else if(id==LEFT || id==RIGHT){
-        if(id==LEFT && offset) offset-=4;
+        if(id==LEFT) offset=offset>4?offset-4:0;
         if(id==RIGHT && offset+4<browse.count) offset+=4;
         show_page();
     }else{
@@ -188,6 +191,7 @@ static bool choose(int id){
 static void clicked(lv_event_t *ev){
     int id=(intptr_t)lv_event_get_user_data(ev);
     static const unsigned levels[]={255,100,92,84,76,68,60,52,44,36,28};
+    if(id>=ROW && dragging)return;
     if(id==PLAY && !files.count) return;
     if(id>=OPEN){
         if(!choose(id)) return;
@@ -327,8 +331,10 @@ static void build_ui(void){
     lv_obj_set_width(folder,250);
     lv_label_set_long_mode(folder,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(folder,LV_TEXT_ALIGN_CENTER,0);
-    for(int i=0;i<4;i++){
+    begin_list(6,44,&offset,&browse.count,show_page);
+    for(int i=0;i<5;i++){
         rows[i]=item("",0,-62+45*i,292,41,ROW+i);
+        attach_row(buttons[ROW+i],i,0,0);
         icons[i]=lv_label_create(buttons[ROW+i]);
         lv_obj_set_style_text_font(icons[i],&lv_font_montserrat_20,0);
         lv_obj_align(icons[i],LV_ALIGN_LEFT_MID,13,0);
@@ -403,6 +409,7 @@ int main(void){
 
     music_set_attenuation(76);
     build_ui();
+    if(radio_restore(&bt_volume))radio_ui_open(player,&names20,true);
     unsigned route=audio_out_route_version();
     music_status last=MUSIC_STOPPED;
     uint32_t previous=monotonic_ms();
