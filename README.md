@@ -78,3 +78,9 @@ Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for 
 All four packages have been rebuilt and compared with their source builds. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
 
 These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/) and [Files](fiio-disc-files/examples/files/notices/).
+
+## License
+
+This repository's `LICENSE` (MIT License) applies only to the original code written for this project.
+
+Third-party components, toolchains, and vendor files are governed by their own licenses and terms—see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for details. In particular, `libdisc_hw.so.1` is a prebuilt binary without source code, and any redistribution of vendor files or cross-compilation toolchains must comply with their respective upstream terms.
