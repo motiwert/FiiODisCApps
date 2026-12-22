@@ -1,22 +1,27 @@
-# Third-Party Notices
+# Third-party notices
 
-This repository's `LICENSE` (MIT License) applies only to original code written for this project. Third-party components, libraries, toolchains, and vendor-provided files are governed by their respective licenses and terms listed below.
+The [MIT License](LICENSE) covers this project's original code. The following components have separate terms.
 
-## Included / Referenced Components
+## App packages
 
-| Component | License | Location / Notes |
+Each current install package includes a folder at `apps/<name>/notices/`. You can also read the notices in the source tree for [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/) and [Files](fiio-disc-files/examples/files/notices/).
+
+| Component | License | File in `notices/` |
 | --- | --- | --- |
-| LVGL | MIT | `third_party/lvgl/LICENSE` |
-| lv_drivers | MIT | `third_party/lv_drivers/LICENSE` |
-| FreeType | FreeType License (FTL) | `third_party/freetype/FTL.TXT` (`LICENSE.TXT` also present; used under FTL, not GPLv2) |
-| tinyalsa | BSD | `third_party/tinyalsa/NOTICE` |
-| GCC, binutils | GPLv3 / LGPLv3 | `toolchain/` (Debian buster cross packages: `gcc-mipsel-linux-gnu`, `binutils-mipsel-linux-gnu`) |
-| glibc | LGPLv2.1 | `toolchain/usr/mipsel-linux-gnu/lib` (Debian buster cross package: `libc6-mipsel-cross`) |
+| LVGL | MIT | `LVGL.txt` |
+| lv_drivers | MIT | `lv_drivers.txt` |
+| FreeType | FreeType License (FTL) | `FTL.TXT` |
+| tinyalsa | BSD | `tinyalsa.txt` |
+| Noto fonts | SIL Open Font License 1.1 | `Noto-LICENSE.txt` |
 
-## Proprietary / Non-Source Binary Notice
+Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
 
-* **`libdisc_hw.so.1`**: Delivered as a prebuilt binary with interface headers only (source code is not provided). Verify FiiO's redistribution terms before bundling or publishing this binary in a repository or release artifact; if omitted from this repository, obtain it directly from FiiO's SDK/distribution channels.
+## Vendor hardware library
 
-## Toolchain Source Availability
+Theremin, Trainer and Plasma include `libdisc_hw.so.1` in their individual ZIPs and in the combined download. Files omits it. The SDK supplies this library as a prebuilt binary with interface headers. This repository provides no source for the library and grants no redistribution rights to it. Verify the vendor’s terms before redistributing the binary.
 
-Components in `toolchain/` originate from Debian buster cross-compilation packages and carry their own license obligations (including source-offer / source-availability requirements where binaries are distributed). Corresponding source packages can be retrieved from the Debian archive by package name.
+## External build dependencies
+
+The apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. [Build instructions](BUILDING.md#set-up-the-sdk) identify the SDK revision and explain how to obtain it separately.
+
+The SDK’s `toolchain/` directory contains Debian buster cross-compilation packages, including GCC, binutils and glibc. The app ZIPs omit the toolchain. If redistributing toolchain binaries, consult each package’s copyright file for applicable GPL and LGPL terms, exceptions and corresponding source requirements. Matching source packages are available through the [Debian archive](https://archive.debian.org/debian/).
