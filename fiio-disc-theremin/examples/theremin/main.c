@@ -76,7 +76,7 @@ static bool running,attempted;
 static int bt_volume=6;
 static unsigned route;
 static int octave,sound,xpos=180,ypos=180;
-static bool held;
+static bool held,pad_pressed;
 static void publish(void){atomic_store(&command,control(xpos,ypos,octave,sound,held));}
 static void *stream(void *arg){
     bool bt=(intptr_t)arg;
@@ -109,7 +109,7 @@ cleanup:
     return NULL;
 }
 static void silence(void){
-    held=false;publish();
+    pad_pressed=held=false;publish();
     if(running){
         atomic_store(&stopping,true);
         pthread_join(worker,NULL);
@@ -210,11 +210,13 @@ static void play_pad(lv_event_t *ev){
     lv_event_code_t code=lv_event_get_code(ev);
     if(code==LV_EVENT_PRESSED||code==LV_EVENT_PRESSING){
         if(atomic_load(&status)==FAILED&&code==LV_EVENT_PRESSED){silence();return;}
-        if(atomic_load(&status)!=READY)return;
+        if(code==LV_EVENT_PRESSED)pad_pressed=true;
+        // A route change or failure cancels the gesture, including repeats.
+        if(!pad_pressed || atomic_load(&status)!=READY)return;
         lv_point_t p;lv_indev_get_point(lv_indev_get_act(),&p);
         if(held&&p.x==xpos&&p.y==ypos)return;
         held=true;xpos=p.x;ypos=p.y;
-    }else if(code==LV_EVENT_RELEASED||code==LV_EVENT_PRESS_LOST)held=false;
+    }else if(code==LV_EVENT_RELEASED||code==LV_EVENT_PRESS_LOST)pad_pressed=held=false;
     else return;
     publish();refresh();
 }

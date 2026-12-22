@@ -38,6 +38,7 @@ static bool common_audio(const char *name){
 }
 // Commit only a complete directory so a failed read preserves navigation.
 static bool scan(Listing *dest,const char *path,bool all){
+    if(strlen(path)>=PATH_MAX) return false;
     DIR *d=opendir(path);
     if(!d) return false;
     Listing next={0};
@@ -49,7 +50,10 @@ static bool scan(Listing *dest,const char *path,bool all){
         if(!e){if(errno) goto fail; break;}
         if(!strcmp(e->d_name,".")||!strcmp(e->d_name,"..")) continue;
         struct stat st;
-        if(fstatat(dirfd(d),e->d_name,&st,AT_SYMLINK_NOFOLLOW)) continue;
+        if(fstatat(dirfd(d),e->d_name,&st,AT_SYMLINK_NOFOLLOW)){
+            if(errno==ENOENT) continue; // Gone between readdir and stat.
+            goto fail;
+        }
         bool folder=S_ISDIR(st.st_mode);
         if(!folder && (!S_ISREG(st.st_mode)||(!all&&!common_audio(e->d_name)))) continue;
         if(next.count==capacity){

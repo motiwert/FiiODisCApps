@@ -133,26 +133,48 @@ static int text_chunk(char *text,size_t size,off_t offset,bool *more){
     if(err)return err;
     int fd=open(source,O_RDONLY|O_NOFOLLOW);
     if(fd<0)return errno;
-    ssize_t n=pread(fd,text,size+4,offset);
-    err=errno;close(fd);
-    if(n<0)return err;
-    *more=(size_t)n>size;
-    size_t end=*more?size:(size_t)n,start=0;
-    while(end<(size_t)n&&((unsigned char)text[end]&192)==128)end++;
-    while(start<end&&((unsigned char)text[start]&192)==128)start++;
-    if(!offset&&end>=3&&!memcmp(text,"\xef\xbb\xbf",3))start=3;
-    size_t out=0;
-    for(size_t i=start;i<end;){
+    // Finish any character that starts on this page. One extra byte tells
+    // us whether there is really another page after that character.
+    size_t n=0;
+    while(n<size+4){
+        ssize_t got=pread(fd,text+n,size+4-n,offset+n);
+        if(got<0 && errno==EINTR)continue;
+        if(got<0){err=errno;close(fd);return err;}
+        if(!got)break;
+        n+=got;
+    }
+    close(fd);
+    size_t i=0,out=0;
+    if(!offset && n>=3 && !memcmp(text,"\xef\xbb\xbf",3))i=3;
+    if(offset)while(i<n && i<3 && (text[i]&192)==128)i++;
+    while(i<n && i<size){
         unsigned char c=text[i];
         if(!c)return EILSEQ;
         int bytes=c<128?1:c<194?0:c<224?2:c<240?3:c<=244?4:0;
-        if(!bytes||i+bytes>end)return EILSEQ;
+        if(!bytes || i+bytes>n)return EILSEQ;
         for(int k=1;k<bytes;k++)if((text[i+k]&192)!=128)return EILSEQ;
-        if(c=='\r'){if(i+1<end&&text[i+1]=='\n'){i++;continue;}text[i]='\n';}
+        if(bytes>=3){
+            unsigned char second=text[i+1];
+            if((c==0xe0 && second<0xa0) || (c==0xed && second>=0xa0) ||
+               (c==0xf0 && second<0x90) || (c==0xf4 && second>=0x90))return EILSEQ;
+        }
+        if(c=='\r'){
+            if(i+1<n && text[i+1]=='\n'){i++;continue;}
+            text[i]='\n';
+        }
         if(c=='\t')text[i]=' ';
         for(int k=0;k<bytes;k++)text[out++]=text[i++];
     }
+    *more=i<n;
     text[out]=0;return 0;
+}
+static bool text_file(const char *name){
+    static const char *ext[]={"txt","log","lrc","csv","md","ini","json","xml","cue",
+                              "m3u","m3u8","srt","yaml","conf"};
+    const char *dot=strrchr(name,'.');
+    if(dot)for(size_t i=0;i<sizeof ext/sizeof *ext;i++)
+        if(!strcasecmp(dot+1,ext[i]))return true;
+    return false;
 }
 #define CHUNK 1024
 static void event(lv_event_t *ev){
@@ -163,12 +185,11 @@ static void event(lv_event_t *ev){
         lv_textarea_add_text(field,key);return;
     }
     if(id>=ROW){
-        if(dragging)return;
+        if(dragging || screen!=HOME || first+id%10>=list.count)return;
         selected=first+id%10;
         Entry e=list.entries[selected];
         if(id<MORE&&e.folder)reload(e.path,NULL);
-        else if(id<MORE && strrchr(leaf(e.path),'.') &&
-                strcasestr(".txt.log.lrc.csv.md.ini.json.xml.cue.m3u.m3u8.srt.yaml.conf.",strrchr(leaf(e.path),'.'))){
+        else if(id<MORE && text_file(leaf(e.path))){
             strcpy(source,e.path);position=0;show(READER);
         }else show(ACTIONS);
         return;

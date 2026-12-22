@@ -27,6 +27,8 @@ static double check(int x,int y,int octave,int timbre){
 }
 int main(void){
     waves();
+    assert(control(-1,-1,0,0,true)==control(0,0,0,0,true));
+    assert(control(512,512,0,0,true)==control(359,359,0,0,true));
     assert(hz(60,0)==220&&hz(180,0)==440&&hz(300,0)==880);
     assert(loudness(300)==0&&loudness(60)==1);
     for(int v=0;v<3;v++)for(int o=-1;o<=1;o++)for(int x=60;x<=300;x+=10)

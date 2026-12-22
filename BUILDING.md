@@ -30,14 +30,36 @@ Builds use fresh subdirectories under `dist/` and leave the SDK unchanged. Each 
 
 ## Test
 
+Run these commands from the repository root with the same SDK checkout. The host suite needs GCC and the SDK headers and LVGL sources. It runs without a player or a Bluetooth adapter.
+
 ```bash
 ./scripts/test.sh
+SANITIZE=1 ./scripts/test.sh
 sha256sum -c downloads/SHA256SUMS
 ```
 
-Host tests cover the Trainer pitch and speed combinations, Theremin tuning and envelopes, Hebrew rendering, browsing, simulated Bluetooth routing and preferences, and Files operations on a temporary directory. The Files test renders to a simulated display. Host tests cannot establish hardware latency, real pairing or playback quality.
+The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the app and test code. Install the GCC runtime libraries for both sanitizers if needed. The SDK's LVGL library is built separately without instrumentation. Test programs, simulated card files, screenshots and Trainer frequency results stay in a fresh directory under `dist/test.*/`. The two player tests each inject one expected PCM write failure.
 
-For physical testing use a backed-up card. Check launch and exit, touch response, text rendering, audio at low volume, and Bluetooth reconnect. Verify file copies on a computer before relying on them.
+| Area | What the host tests check |
+| --- | --- |
+| Trainer | 273 pitch and tempo combinations, duration, stereo passthrough, control changes and restoring normal playback |
+| Plasma | Stereo bass and treble peaks, touch attraction, decay, animation clock rollover and hiding controls |
+| Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
+| Both players | Short tracks, invalid decoder results, output errors, stopping at end of track, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
+| Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in all three audio apps |
+| Files | Copy, move, rename, interrupted reads, short copies, cancellation, folder boundaries, UTF-8 pagination, keyboard input and scrolling |
+
+The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All four UIs run on simulated 360 × 360 displays.
+
+### Check on the DISC
+
+Use a backed-up card and start at low volume. These checks require physical hardware.
+
+1. Launch and exit each app. Scroll past the last track, then tap a Hebrew filename and check that the highlighted track plays.
+2. Test Trainer at +2 semitones and 75%, reset both values and stop near the end of the track. Try Plasma with a loud and a quiet passage.
+3. Pair a receiver, restart each audio app and check its saved volume. Turn the receiver off during playback. Check that the app remains responsive and that you can reconnect.
+4. In Theremin, slide on both axes, lift your finger and check for silence. Test wired and wireless output separately.
+5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.
 
 ## Update downloads
 

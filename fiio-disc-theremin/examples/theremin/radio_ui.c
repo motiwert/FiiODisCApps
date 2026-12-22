@@ -55,7 +55,7 @@ static int channel = -1;
 static uint32_t operation_at;
 static char line[768];
 static size_t line_length;
-static bool oversized_line;
+static bool invalid_line;
 
 static const char *password_lower_keys[] = {
     "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
@@ -270,12 +270,16 @@ bool radio_restore(int *level){
     strcpy(prefs,path);strcat(prefs,"/.last-bt");
     int fd=open(prefs,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return false;
-    char buf[48],addr[18];int v;
+    char buf[24];
     n=read(fd,buf,sizeof buf-1);close(fd);
-    if(n<1)return false;
-    buf[n]=0;
-    if(sscanf(buf,"%17s %2d",addr,&v)!=2||!valid_address(addr)||v<0||v>10)return false;
-    strcpy(last_device,addr);*level=v;audio_out_bt_level(v);
+    // Accept exactly the saved address and a single volume in [0,10].
+    if(n>0 && buf[n-1]=='\n')n--;
+    if((n!=19 && n!=20) || buf[17]!=' ')return false;
+    buf[17]=0;
+    if(!valid_address(buf) || !isdigit((unsigned char)buf[18]))return false;
+    if(n==20 && (buf[18]!='1' || buf[19]!='0'))return false;
+    int v=n==20?10:buf[18]-'0';
+    strcpy(last_device,buf);*level=v;audio_out_bt_level(v);
     return true;
 }
 
@@ -379,7 +383,9 @@ static void handle_line(void)
     } else if (strcmp(line, "ROW") == 0) {
         add_row(payload);
     } else if (strcmp(line, "LINK") == 0) {
-        snprintf(connected, sizeof(connected), "%s", payload);
+        if (*payload && !valid_address(payload))
+            return;
+        strcpy(connected, payload);
         // 曲目和敲击音效按这个地址打开 BlueALSA 的 a2dp PCM。
         remember(connected);
         audio_out_set_bluetooth(connected);
@@ -411,14 +417,14 @@ static void read_channel(void)
         for (ssize_t index = 0; index < length; ++index) {
             if (buffer[index] == '\n') {
                 line[line_length] = '\0';
-                if (!oversized_line)
+                if (!invalid_line)
                     handle_line();
                 line_length = 0;
-                oversized_line = false;
-            } else if (line_length < sizeof(line) - 1) {
+                invalid_line = false;
+            } else if (buffer[index] != '\0' && line_length < sizeof(line) - 1) {
                 line[line_length++] = buffer[index];
             } else {
-                oversized_line = true;
+                invalid_line = true;
             }
         }
     }
@@ -504,7 +510,7 @@ static bool launch_radio(void)
     stopping = false;
     timed_out = false;
     line_length = 0;
-    oversized_line = false;
+    invalid_line = false;
     return true;
 }
 

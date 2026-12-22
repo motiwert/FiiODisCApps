@@ -34,7 +34,10 @@ static void waves(void){
 }
 // The UI publishes both axes and settings in a single atomic word.
 static unsigned control(int x,int y,int octave,int sound,bool held){
-    return (x&511)|((y&511)<<9)|((octave+1)<<18)|(sound<<20)|(held<<22);
+    // Saturate out-of-display coordinates before packing the two axes.
+    x=x<0?0:x>359?359:x;
+    y=y<0?0:y>359?359:y;
+    return x|(y<<9)|((octave+1)<<18)|(sound<<20)|(held<<22);
 }
 static void render(Voice *v,unsigned word,int32_t *samples){
     int x=word&511,y=(word>>9)&511,octave=(int)((word>>18)&3)-1;

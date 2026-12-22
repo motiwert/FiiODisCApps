@@ -73,7 +73,7 @@ Each app remembers its last connected device on a writable card and tries to rec
 
 ## Development and support
 
-Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for installable ZIPs and `examples/<name>/` for C source, tests and third-party notices. The root [downloads](downloads/) folder contains the combined package. See [BUILDING.md](BUILDING.md) for the SDK revision, build scripts and host tests.
+Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for installable ZIPs and `examples/<name>/` for C source, tests and third-party notices. The root [downloads](downloads/) folder contains the combined package. See [BUILDING.md](BUILDING.md) for the SDK revision and build scripts. The [test guide](BUILDING.md#test) covers the [shared tests](tests/), sanitizer checks and checks to run on the DISC.
 
 All four packages have been rebuilt and compared with their source builds. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
 

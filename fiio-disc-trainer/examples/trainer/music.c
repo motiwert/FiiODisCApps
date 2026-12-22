@@ -125,7 +125,7 @@ static int feed(audio_out *out,int32_t *src,int count)
 static int flush_tail(audio_out *out)
 {
     int left=(dsp.used-M)*100-dsp.fraction;
-    while(left>0){
+    while(left>0 && !atomic_load(&stop_requested)){
         memset(dsp.in+dsp.used,0,(N-dsp.used)*sizeof dsp.in[0]);
         int speed=atomic_load(&tempo);
         int count=(left+speed/2)/speed;
@@ -134,7 +134,7 @@ static int flush_tail(audio_out *out)
         if(write_frames(out,dsp.out,count<H?count:H)) return -1;
         left-=H*speed;
     }
-    return audio_out_drain(out);
+    return atomic_load(&stop_requested) ? 0 : audio_out_drain(out);
 }
 static music_status stream_track(const decoder_api *decoder, int handle, audio_out *output)
 {
@@ -144,12 +144,19 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
     bool wrote_audio = false;
     while (!atomic_load(&stop_requested)) {
         int bytes = decoder->read(handle, (char *)samples, sizeof(samples));
+        // Stop may arrive while the firmware is reading, including on EOF.
+        if (atomic_load(&stop_requested))
+            return MUSIC_STOPPED;
         if (bytes == 0 && ++empty_reads <= 20) {
             usleep(5000);
             continue;
         }
-        if (bytes == DECODE_EOF && wrote_audio)
-            return flush_tail(output) == 0 ? MUSIC_FINISHED : MUSIC_OUTPUT_ERROR;
+        if (bytes == DECODE_EOF && wrote_audio) {
+            int result = flush_tail(output);
+            if (atomic_load(&stop_requested))
+                return MUSIC_STOPPED;
+            return result == 0 ? MUSIC_FINISHED : MUSIC_OUTPUT_ERROR;
+        }
         const int frame_bytes = PCM_CHANNELS * sizeof(samples[0]);
         if (bytes <= 0 || bytes > (int)sizeof(samples) || bytes % frame_bytes != 0)
             return MUSIC_DECODE_ERROR;

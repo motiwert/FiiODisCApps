@@ -18,8 +18,8 @@
 #define BT_OPEN_ATTEMPTS 10
 #define BT_OPEN_DELAY_US 200000
 #define BT_LATENCY_US 150000
-#define BT_WRITE_RETRIES 10
-#define BT_WRITE_DELAY_US 20000
+#define BT_WRITE_RETRIES 60
+#define BT_WRITE_DELAY_US 5000
 
 // libasound 只作为设备上的运行时依赖存在，SDK 里没有头文件和链接库。
 // 这里按 C ABI 声明用到的几个接口，应用不必新增构建依赖。
@@ -29,6 +29,8 @@ typedef struct {
     int (*pcm_set_params)(void *pcm, int format, int access, unsigned int channels,
                           unsigned int rate, int soft_resample, unsigned int latency);
     long (*pcm_writei)(void *pcm, const void *buffer, unsigned long frames);
+    int (*pcm_prepare)(void *pcm);
+    int (*pcm_nonblock)(void *pcm, int enable);
     int (*pcm_start)(void *pcm);
     int (*pcm_drain)(void *pcm);
     int (*pcm_drop)(void *pcm);
@@ -53,8 +55,6 @@ static alsa_api alsa;
 static pthread_mutex_t route_lock = PTHREAD_MUTEX_INITIALIZER;
 static char route_address[18];
 static unsigned int route_version;
-// 某条链路打开或写入失败后不再重试，等下一次连接换了版本号再试。
-static unsigned int blocked_version;
 static unsigned int local_card = DISC_HW_PCM_CARD;
 static unsigned int local_device = DISC_HW_PCM_DEVICE;
 
@@ -72,6 +72,8 @@ static bool load_alsa(void)
     alsa.pcm_open = dlsym(library, "snd_pcm_open");
     alsa.pcm_set_params = dlsym(library, "snd_pcm_set_params");
     alsa.pcm_writei = dlsym(library, "snd_pcm_writei");
+    alsa.pcm_prepare = dlsym(library, "snd_pcm_prepare");
+    alsa.pcm_nonblock = dlsym(library, "snd_pcm_nonblock");
     alsa.pcm_start = dlsym(library, "snd_pcm_start");
     alsa.pcm_drain = dlsym(library, "snd_pcm_drain");
     alsa.pcm_drop = dlsym(library, "snd_pcm_drop");
@@ -102,6 +104,12 @@ static void *open_bluetooth(const char *address, unsigned int rate)
             // 蓝牙编码器决定收 16 位还是 32 位，pcm.bluealsa 外层的 plug 会做换算。
             result = alsa.pcm_set_params(pcm, ALSA_FORMAT_S32_LE, ALSA_ACCESS_RW_INTERLEAVED,
                                          CHANNELS, rate, 1, BT_LATENCY_US);
+            // Keep playback stoppable if a paired device stops consuming audio.
+            if (result == 0 && alsa.pcm_nonblock) {
+                int mode = alsa.pcm_nonblock(pcm, 1);
+                if (mode < 0 && mode != -ENOSYS && mode != -EOPNOTSUPP)
+                    result = mode;
+            }
             if (result == 0) {
                 fprintf(stderr, "Audio output: Bluetooth %s\n", address);
                 return pcm;
@@ -161,20 +169,26 @@ static int write_bluetooth(audio_out *out, const int32_t *frames, unsigned int c
 {
     unsigned int retries = 0;
     while (count) {
-        long written = alsa.pcm_writei(out->remote, frames, count);
-        if (written < 0) {
-            // 耳机刚连上时 A2DP 流可能还没启动，-EPIPE 会持续一小段时间。
-            if ((written == -EPIPE || written == -ESTRPIPE) && retries++ < BT_WRITE_RETRIES) {
-                usleep(BT_WRITE_DELAY_US);
-                continue;
-            }
-            fprintf(stderr, "Bluetooth PCM write: %s\n", strerror((int)-written));
+        if (out->version != audio_out_route_version())
             return -1;
+        long written = alsa.pcm_writei(out->remote, frames, count);
+        // ALSA returns frames consumed. Zero means retry the very same frames.
+        if (written <= 0) {
+            if (retries++ >= BT_WRITE_RETRIES)
+                return -1;
+            if (written == -EPIPE || written == -ESTRPIPE) {
+                if (alsa.pcm_prepare && alsa.pcm_prepare(out->remote) < 0)
+                    return -1;
+            } else if (written != 0 && written != -EAGAIN && written != -EINTR) {
+                fprintf(stderr, "Bluetooth PCM write: %s\n", strerror((int)-written));
+                return -1;
+            }
+            usleep(BT_WRITE_DELAY_US);
+            continue;
         }
-        if (written == 0)
-            return 0;
         if ((unsigned long)written > count)
             return -1;
+        retries = 0;
         frames += written * CHANNELS;
         count -= (unsigned int)written;
     }
@@ -204,15 +218,19 @@ static int drain_bluetooth(audio_out *out)
     // 敲击音只有一块数据，常常没到 snd_pcm_set_params 设的启动阈值。
     // 不先 start 的话 drain 会把整块丢掉，这里补一次，已在播放时返回 -EBADFD。
     alsa.pcm_start(out->remote);
-    int result;
-    do {
-        result = alsa.pcm_drain(out->remote);
-    } while (result < 0 && errno == EINTR);
-    if (result < 0) {
-        fprintf(stderr, "Bluetooth PCM drain: %s\n", strerror(-result));
-        return -1;
+    for (unsigned retry = 0; retry <= BT_WRITE_RETRIES; ++retry) {
+        if (out->version != audio_out_route_version())
+            return -1;
+        int result = alsa.pcm_drain(out->remote);
+        if (result == 0)
+            return 0;
+        if (result != -EINTR && result != -EAGAIN) {
+            fprintf(stderr, "Bluetooth PCM drain: %s\n", strerror(-result));
+            return -1;
+        }
+        usleep(BT_WRITE_DELAY_US);
     }
-    return 0;
+    return -1;
 }
 
 void audio_out_set_bluetooth(const char *address)
@@ -259,10 +277,9 @@ audio_out *audio_out_open(unsigned int rate, bool bluetooth)
     pthread_mutex_lock(&route_lock);
     memcpy(address, route_address, sizeof(address));
     out->version = route_version;
-    bool blocked = blocked_version == route_version;
     pthread_mutex_unlock(&route_lock);
 
-    if (bluetooth && address[0] && !blocked) {
+    if (bluetooth && address[0]) {
         out->remote = open_bluetooth(address, rate);
         if (out->remote) {
             out->bluetooth = true;
@@ -295,7 +312,7 @@ void audio_out_bt_level(unsigned level){
 
 int audio_out_write(audio_out *out, const int32_t *frames, unsigned int count)
 {
-    if (!out)
+    if (!out || out->version != audio_out_route_version())
         return -1;
     if(!out->bluetooth) return write_local(out,frames,count);
     int32_t scaled[512*CHANNELS];
@@ -313,7 +330,7 @@ int audio_out_write(audio_out *out, const int32_t *frames, unsigned int count)
 
 int audio_out_drain(audio_out *out)
 {
-    if (!out)
+    if (!out || out->version != audio_out_route_version())
         return -1;
     return out->bluetooth ? drain_bluetooth(out) : drain_local(out);
 }

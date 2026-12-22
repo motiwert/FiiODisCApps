@@ -1,0 +1,83 @@
+// Run the real streaming loop against a scripted decoder and stereo output.
+#include "music.c"
+#include <assert.h>
+static int remaining, received, drains, terminal, empty, reads;
+static bool cancel_at_end, fail_write, fail_drain, change_controls;
+static int32_t sample(int i){ return i%2 ? INT32_MAX-i : INT32_MIN+i; }
+
+static int decode(int handle,char *buf,int capacity){
+    assert(handle==42 && ++reads<1000);
+    if(empty){empty--;return 0;}
+    if(!remaining){
+        if(cancel_at_end)atomic_store(&stop_requested,true);
+        return terminal;
+    }
+    int n=remaining<317?remaining:317;
+    assert(n*8<=capacity);
+    int32_t *p=(int32_t *)buf;
+    for(int i=0;i<n;i++){
+        p[2*i]=sample(remaining-i);
+        p[2*i+1]=remaining-i;
+    }
+    remaining-=n;
+#ifdef TRAINER
+    if(change_controls){
+        set_pitch(reads%2 ? -100 : 100);
+        set_speed(reads%2 ? 200 : 0);
+    }
+#endif
+    return n*8;
+}
+int audio_out_write(audio_out *out,const int32_t *p,unsigned n){
+    assert(n && n<=1024);
+    if(fail_write)return -1;
+    for(unsigned i=0;i<n;i++){
+        if(!change_controls){
+            assert(p[2*i+1]==received);
+            assert(p[2*i]==sample(received));
+        }
+        received--;
+    }
+    return 0;
+}
+int audio_out_drain(audio_out *out){
+    drains++;
+    return fail_drain?-1:0;
+}
+static music_status play(int frames,int last){
+    atomic_store(&stop_requested,false);
+    decoder_api fake={.read=decode};
+    reads=drains=0;
+    remaining=received=frames;
+    terminal=last;
+    return stream_track(&fake,42,NULL);
+}
+int main(void){
+    const int sizes[]={1,2,511,512,1023,1024,3583,3584,3585,4096,10471};
+    for(unsigned i=0;i<sizeof sizes/sizeof *sizes;i++){
+        empty=i%3;
+        assert(play(sizes[i],DECODE_EOF)==MUSIC_FINISHED && drains==1 && received==0);
+    }
+    assert(play(0,DECODE_EOF)==MUSIC_DECODE_ERROR && !drains);
+    const int invalid[]={-2,3,4,9,BLOCK_FRAMES*8+8};
+    for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++)
+        assert(play(1,invalid[i])==MUSIC_DECODE_ERROR && !drains);
+    empty=21;
+    assert(play(0,0)==MUSIC_DECODE_ERROR && reads==21);
+    fprintf(stderr,"Injecting one expected PCM write failure\n");
+    fail_write=true;
+    assert(play(8192,DECODE_EOF)==MUSIC_OUTPUT_ERROR && !drains);
+    fail_write=false;fail_drain=true;
+    assert(play(1,DECODE_EOF)==MUSIC_OUTPUT_ERROR && drains==1);
+    fail_drain=false;cancel_at_end=true;
+    assert(play(23,DECODE_EOF)==MUSIC_STOPPED && !drains);
+    cancel_at_end=false;
+#ifdef TRAINER
+    change_controls=true;
+    assert(play(50000,DECODE_EOF)==MUSIC_FINISHED && drains==1);
+    assert(atomic_load(&semitones)==6 && atomic_load(&tempo)==50);
+    change_controls=false;set_pitch(0);set_speed(100);
+#endif
+    assert(play(257,DECODE_EOF)==MUSIC_FINISHED && received==0);
+    puts("Stereo playback, short tracks, decoder errors, stop and restart passed");
+}

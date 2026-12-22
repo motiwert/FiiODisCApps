@@ -63,11 +63,14 @@ static int duplicate(const char *from,const char *to,int depth,dev_t dev){
             struct dirent *e=readdir(dir);
             if(!e){err=errno;break;}
             if(!strcmp(e->d_name,".")||!strcmp(e->d_name,".."))continue;
-            char *a=NULL,*b=NULL;
-            if(asprintf(&a,"%s/%s",from,e->d_name)<0)err=ENOMEM;
-            else if(asprintf(&b,"%s/%s",to,e->d_name)<0)err=ENOMEM;
-            else err=duplicate(a,b,depth+1,dev);
-            free(a);free(b);
+            char *a,*b;
+            if(asprintf(&a,"%s/%s",from,e->d_name)<0){err=ENOMEM;break;}
+            if(asprintf(&b,"%s/%s",to,e->d_name)<0)err=ENOMEM;
+            else{
+                err=duplicate(a,b,depth+1,dev);
+                free(b);
+            }
+            free(a);
         }
         closedir(dir);
         return err;
@@ -75,14 +78,25 @@ static int duplicate(const char *from,const char *to,int depth,dev_t dev){
     if(!S_ISREG(st.st_mode))return EPERM;
     int in=open(from,O_RDONLY|O_NOFOLLOW);
     if(in<0)return errno;
+    struct stat opened;
+    if(fstat(in,&opened)){err=errno;close(in);return err;}
+    if(opened.st_dev!=dev || opened.st_ino!=st.st_ino || !S_ISREG(opened.st_mode)){
+        close(in);return EIO;
+    }
+    off_t remaining=opened.st_size;
     int out=open(to,O_CREAT|O_WRONLY|O_EXCL,0644);
     if(out<0){err=errno;close(in);return err;}
     while(!err){
         if(atomic_load(&cancel_copy)){err=ECANCELED;break;}
         ssize_t n=read(in,block,sizeof block);
-        if(n<=0){if(n<0)err=errno;break;}
+        if(n<0 && errno==EINTR)continue;
+        if(n<0){err=errno;break;}
+        if(!n){if(remaining)err=EIO;break;}
+        if(n>remaining){err=EIO;break;}
+        remaining-=n;
         for(ssize_t pos=0;pos<n;){
             ssize_t w=write(out,block+pos,n-pos);
+            if(w<0 && errno==EINTR)continue;
             if(w<=0){err=w<0?errno:EIO;break;}
             pos+=w;
         }
@@ -91,6 +105,7 @@ static int duplicate(const char *from,const char *to,int depth,dev_t dev){
     if(!err&&fsync(out))err=errno;
     if(close(out)&&!err)err=errno;
     close(in);
+    if(!err && atomic_load(&cancel_copy))err=ECANCELED;
     if(err)unlink(to);
     return err;
 }

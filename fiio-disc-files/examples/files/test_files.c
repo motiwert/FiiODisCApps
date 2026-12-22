@@ -1,9 +1,49 @@
 #define main device_main
-static char card[]="/tmp/disc-files-XXXXXX";
+static char card[]="disc-files-XXXXXX";
 #define ROOT card
+#include <unistd.h>
+static ssize_t test_read(int fd,void *buf,size_t size);
+#define read test_read
 #include "main.c"
+#undef read
 #undef main
 #include <assert.h>
+// Simulate a short source or a canceled operation after a whole block.
+static enum {NORMAL,SHORT_SOURCE,CANCEL_COPY,INTERRUPT_ONCE} fault;
+static ssize_t test_read(int fd,void *buf,size_t size){
+    if(fault==INTERRUPT_ONCE){fault=NORMAL;errno=EINTR;return -1;}
+    if(fault==SHORT_SOURCE)return 0;
+    ssize_t count=read(fd,buf,size);
+    if(fault==CANCEL_COPY)atomic_store(&cancel_copy,true);
+    return count;
+}
+static void write_text(const char *str){
+    FILE *f=fopen(source,"wb");assert(f);
+    assert(fputs(str,f)>=0 && !fclose(f));
+}
+static void reader_cases(void){
+    char buf[32];bool more;
+    assert(text_file("שיר.Lrc") && text_file("list.m3u8"));
+    assert(!text_file("file.t") && !text_file("foo.m") && !text_file("track"));
+    write_text("abcא");
+    assert(!text_chunk(buf,4,0,&more)&&!more&&!strcmp(buf,"abcא"));
+    write_text("abc😀שלום");
+    assert(!text_chunk(buf,4,0,&more)&&more&&!strcmp(buf,"abc😀"));
+    assert(!text_chunk(buf,4,4,&more)&&more&&!strcmp(buf,"ש"));
+    assert(!text_chunk(buf,4,8,&more)&&more&&!strcmp(buf,"לו"));
+    assert(!text_chunk(buf,4,12,&more)&&!more&&!strcmp(buf,"ם"));
+    write_text("abc\r\nx");
+    assert(!text_chunk(buf,4,0,&more)&&more&&!strcmp(buf,"abc"));
+    assert(!text_chunk(buf,4,4,&more)&&!more&&!strcmp(buf,"\nx"));
+    write_text("\xef\xbb\xbf" "a\tb\rc");
+    assert(!text_chunk(buf,16,0,&more)&&!more&&!strcmp(buf,"a b\nc"));
+    const char *bad[]={"\x80","\xc0\xaf","\xe0\x80\x80","\xed\xa0\x80",
+                       "\xf4\x90\x80\x80","\xf0\x8f\x8f\x8f","abc\xd7"};
+    for(unsigned i=0;i<sizeof bad/sizeof *bad;i++){
+        write_text(bad[i]);
+        assert(text_chunk(buf,4,0,&more)==EILSEQ);
+    }
+}
 static void flush(lv_disp_drv_t*d,const lv_area_t*r,lv_color_t*p){lv_disp_flush_ready(d);}
 static void snap(char*name){
  lv_obj_invalidate(lv_scr_act());lv_refr_now(NULL);
@@ -37,13 +77,14 @@ static void step(int down,int y){
 }
 int main(){
  lv_init();lv_disp_draw_buf_t buf;lv_disp_draw_buf_init(&buf,pixels,NULL,360*360);
- lv_disp_drv_t d;lv_disp_drv_init(&d);d.draw_buf=&buf;d.hor_res=d.ver_res=360;d.flush_cb=flush;d.full_refresh=1;lv_disp_drv_register(&d);
+ lv_disp_drv_t d;lv_disp_drv_init(&d);d.draw_buf=&buf;d.hor_res=d.ver_res=360;d.flush_cb=flush;d.full_refresh=1;lv_disp_t *display=lv_disp_drv_register(&d);assert(display);
  assert(mkdtemp(ROOT));
  char a[PATH_MAX],b[PATH_MAX],c[PATH_MAX],dest[PATH_MAX];
  assert(!apply(NEW_DIR,"",ROOT,"Albums",a));
  assert(!apply(NEW_DIR,"",ROOT,"שירים",b));
  assert(!apply(NEW_DIR,"",a,"Live",c));
  assert(!join(source,c,"Track.txt"));
+ reader_cases();
  FILE *f=fopen(source,"w");assert(f);
  for(int i=0;i<55;i++)fputs("0123456789 - שלום עולם\n",f);
  fclose(f);
@@ -53,7 +94,13 @@ int main(){
  assert(apply(COPY,a,c,"nested",dest)==EINVAL);
  assert(apply(NEW_DIR,"",ROOT,"../escape",dest)==EINVAL);
  assert(apply(MOVE,b,ROOT,"Albums",dest)==EEXIST);
- assert(!apply(COPY,a,b,"Music",dest));
+ fault=SHORT_SOURCE;
+ assert(apply(COPY,source,b,"Short",dest)==EIO && access(dest,F_OK)<0);
+ fault=CANCEL_COPY;
+ assert(apply(COPY,source,b,"Canceled",dest)==ECANCELED && access(dest,F_OK)<0);
+ atomic_store(&cancel_copy,false);
+ fault=INTERRUPT_ONCE;
+ assert(!apply(COPY,a,b,"Music",dest) && fault==NORMAL);
  assert(!apply(RENAME,dest,b,"Copied",a));
  assert(!apply(MOVE,a,ROOT,"Practice",dest));
  assert(join(c,dest,"Live/Track.txt")==EINVAL);
@@ -82,13 +129,17 @@ int main(){
     assert(!apply(NEW_DIR,"",ROOT,folder,b));
  }
  reload(ROOT,NULL);draw();
- lv_indev_drv_t driver;lv_indev_drv_init(&driver);driver.read_cb=touch_test;driver.type=LV_INDEV_TYPE_POINTER;lv_indev_drv_register(&driver);
+ lv_indev_drv_t driver;lv_indev_drv_init(&driver);driver.read_cb=touch_test;driver.type=LV_INDEV_TYPE_POINTER;lv_indev_t *indev=lv_indev_drv_register(&driver);assert(indev);
  step(1,236);step(1,192);step(1,137);step(0,137);
  assert(first==2&&!dirty&&screen==HOME);
  step(1,140);step(1,193);step(1,237);step(0,237);
  assert(!first&&!dirty&&screen==HOME);
  step(1,125);step(0,125);assert(dirty&&strcmp(list.dir,ROOT));
  puts("Drag and tap passed");
- puts("Storage and UI smoke tests passed");
+ lv_indev_delete(indev);
+ lv_disp_remove(display);
+ lv_mem_free(d.draw_ctx);
+ release(&list);
+ puts("UTF-8 pagination, copy interruptions, storage and UI passed");
 }
 bool lv_freetype_init(uint16_t a,uint16_t b,uint32_t c){return true;}

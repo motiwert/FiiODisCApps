@@ -126,6 +126,9 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
     bool wrote_audio = false;
     while (!atomic_load(&stop_requested)) {
         int bytes = decoder->read(handle, (char *)samples, sizeof(samples));
+        // Stop may arrive while the firmware is reading, including on EOF.
+        if (atomic_load(&stop_requested))
+            return MUSIC_STOPPED;
         if (bytes == 0 && ++empty_reads <= 20) {
             usleep(5000);
             continue;
