@@ -1,8 +1,8 @@
 # FiiO DISC Apps
 
-Four community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show or organize your TF card.
+Five community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show, organize your TF card or record a voice memo through a Bluetooth headset.
 
-**[Download all four apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
+**[Download all five apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
 
 | App | What it does | Install package | Code |
 | --- | --- | --- | --- |
@@ -10,13 +10,14 @@ Four community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
+| [Recorder](fiio-disc-recorder/) | Record voice memos from a Bluetooth headset mic (experimental) | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
 
 ## Installation
 
 Use DISC firmware with third-party app support and a backed-up microSD (TF) card. The ZIPs include compiled binaries and the files each app needs.
 
 1. Download the combined ZIP or choose individual apps above.
-2. Extract to the card root. Merge the `apps` folder with any existing one. Keep the complete folder for each app, including any `disc-demo.sh` helper.
+2. Extract to the card root. Merge the `apps` folder with any existing one. Keep the complete folder for each app, including its bundled shell scripts.
 3. On the DISC, open **File Browser** and select **apps → app name → app.json**. For example, open `apps/theremin/app.json`.
 4. Confirm installation for each app you want, then launch it from Home. Start at low volume.
 
@@ -62,6 +63,14 @@ Tap **…** beside an item to copy, move or rename it. For a copy or move, navig
 
 Avoid moving installed app folders. An interrupted copy can leave a partial destination folder. See the [Files guide](fiio-disc-files/examples/files/README.md) before managing important files.
 
+## Recorder
+
+![Recorder on a simulated DISC display](fiio-disc-recorder/Recorder.png)
+
+Tap **Find headset**, choose a Bluetooth headset with a microphone and wait for **MIC READY**. Tap **Record**, speak, then tap **Stop & save**. Recorder writes 8 kHz mono WAV files to **Recordings** on the card.
+
+**Experimental.** Real headset pairing and microphone capture still need testing on a physical DISC. Try a short memo and listen to it first. See the [Recorder guide](fiio-disc-recorder/) for compatible headsets and troubleshooting.
+
 ## Music and Bluetooth
 
 Trainer and Plasma play directly from your card. Tap **Open** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
@@ -73,15 +82,15 @@ The DISC closes the stock Bluetooth connection when a third-party app starts. Tr
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
 4. Check for the blue Bluetooth button before playing. Use wired headphones for lower latency on Theremin.
 
-Each app remembers its last connected device on a writable card and tries to reconnect when launched. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver.
+Each of these three playback apps remembers its last connected device on a writable card and tries to reconnect when launched. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver.
 
 ## Development and support
 
 Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for installable ZIPs and `examples/<name>/` for C source, tests and third-party notices. The root [downloads](downloads/) folder contains the combined package. See [BUILDING.md](BUILDING.md) for the SDK revision and build scripts. The [test guide](BUILDING.md#test) covers the [shared tests](tests/), sanitizer checks and checks to run on the DISC.
 
-All four packages have been rebuilt and compared with their source builds. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
+All five packages have been rebuilt and compared with their source builds. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
 
-These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/) and [Files](fiio-disc-files/examples/files/notices/).
+These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/).
 
 ## License
 

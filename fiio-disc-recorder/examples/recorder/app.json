@@ -1,0 +1,9 @@
+{
+    "schema_version": 1,
+    "name": "Recorder",
+    "icon": "icon.png",
+    "executable": "recorder",
+    "audio_mode": "self",
+    "power_manage": "y",
+    "long_press_exit": "y"
+}

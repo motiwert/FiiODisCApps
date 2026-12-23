@@ -50,3 +50,10 @@ gcc "${common[@]}" fiio-disc-plasma/examples/plasma/test_globe.c -lm -o "$work/g
 gcc "${common[@]}" fiio-disc-trainer/examples/trainer/test.c -lm -o "$work/trainer"
 "$work/trainer" > "$work/tones.txt"
 echo "Trainer combinations passed: $(wc -l < "$work/tones.txt")"
+echo "Testing Recorder"
+dir=fiio-disc-recorder/examples/recorder
+gcc "${common[@]}" "${flags[@]}" "$dir"/{test_recorder,record,hebrew_20}.c "$work/host.a" -lm -o "$work/recorder"
+(cd "$work" && ./recorder)
+sh -n "$dir/headset.sh"
+script="$PWD/$dir"
+(cd "$work" && sh "$script/test_headset.sh" "$script/headset.sh")

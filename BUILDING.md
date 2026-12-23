@@ -16,7 +16,7 @@ If you already have the SDK, set `export SDK_ROOT=/path/to/snowsky_disc_third_pa
 ## Build
 
 ```bash
-# Build all four apps
+# Build all five apps
 ./scripts/build.sh
 
 # Build one or more selected apps
@@ -50,9 +50,10 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Both players | Short tracks, invalid decoder results, output errors, stopping at end of track, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
 | Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in all three audio apps |
 | Files | Copy, move, rename, interrupted reads, cancellation, folder boundaries, UTF-8 pagination, keyboard input, scrolling, delete confirmation, replaced items, nonempty folders, PNG, progressive JPEG, BMP, GIF, transparency, scaling and invalid images |
+| Recorder | Simulated Bluetooth discovery and pairing, HFP and HSP microphone filtering, touch controls, fragmented samples, WAV headers, storage failures, disconnects and timeouts |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
-The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All four UIs run on simulated 360 × 360 displays.
+The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All five UIs run on simulated 360 × 360 displays.
 
 ### Check on the DISC
 
@@ -65,6 +66,8 @@ Use a backed-up card and start at low volume. These checks require physical hard
 5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.
 6. Open a transparent PNG, a JPEG, a BMP and a GIF in Files. Check the aspect ratio and the first GIF frame. Cancel deletion of a disposable file, then confirm deletion and check that only that file disappears. Try deleting a nonempty folder and verify that its contents remain.
 7. On a spare copy of an MP3 with cover art, edit the artist and track. Cancel once, then save and reopen the file. Verify playback, artwork and new values after a library update.
+
+8. In Recorder, connect an HFP headset, check the meter while speaking and stop after a few seconds. Listen to the WAV in Recordings. Make another clip and disconnect the headset while recording. Check that the first file is intact and any saved partial recording plays.
 
 ## Update downloads
 

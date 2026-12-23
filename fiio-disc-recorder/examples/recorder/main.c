@@ -1,0 +1,344 @@
+#include "lvgl/lvgl.h"
+#include "fbdev.h"
+#include "evdev.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <glob.h>
+#include <limits.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <unistd.h>
+
+#define SCREEN_SIZE 360
+#define TOUCH_NAME "cst816t"
+
+static lv_color_t pixels[SCREEN_SIZE * SCREEN_SIZE];
+static bool open_touch(const char *path)
+{
+    if (path)
+        return evdev_set_file(path);
+
+    glob_t devices = {0};
+    bool opened = false;
+    if (glob("/dev/input/event*", 0, NULL, &devices) == 0) {
+        for (size_t i = 0; i < devices.gl_pathc; ++i) {
+            char name[64] = {0};
+            int fd = open(devices.gl_pathv[i], O_RDONLY | O_CLOEXEC);
+            if (fd < 0)
+                continue;
+            int result = ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            close(fd);
+            if (result > 0 && strcmp(name, TOUCH_NAME) == 0) {
+                opened = evdev_set_file(devices.gl_pathv[i]);
+                break;
+            }
+        }
+    }
+    globfree(&devices);
+    return opened;
+}
+
+static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
+{
+    data->continue_reading = evdev_read(driver, data);
+}
+
+static uint32_t monotonic_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
+}
+
+#include "session.h"
+LV_FONT_DECLARE(hebrew_20);
+static lv_font_t names;
+static volatile sig_atomic_t done;
+static void quit(int sig) { (void)sig; done=1; }
+
+#define BG 0x101722
+#define TILE 0x223044
+#define PALE 0xf5f8fa
+#define MUTED 0xabbdd0
+#define MINT 0x61e7ca
+#define RED 0xff665e
+#define NOTE 0xffc877
+#define FONT(n) (&lv_font_montserrat_##n)
+#define BARS 35
+static lv_obj_t *clock_text, *signal_text, *wave[BARS];
+static int levels[BARS];
+static uint32_t last_paint;
+enum action {EXIT_APP, SCAN, CANCEL, PREV, NEXT, FIRST, SECOND, RECORD, STOP, AGAIN, HOME_PAGE};
+
+static lv_obj_t *rect(int x, int y, int w, int h, int radius, int color) {
+    lv_obj_t *o=lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(o);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(o,w,h);
+    lv_obj_set_pos(o,x-w/2,y-h/2);
+    lv_obj_set_style_radius(o,radius,0);
+    lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
+    lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
+    return o;
+}
+static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
+                       int color, int w, int x, int y) {
+    lv_obj_t *l=lv_label_create(parent);
+    lv_obj_set_style_text_font(l,font,0);
+    lv_obj_set_style_text_color(l,lv_color_hex(color),0);
+    lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+    lv_obj_set_width(l,w);
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(l,font->line_height+2);
+    lv_label_set_text(l,text);
+    lv_obj_clear_flag(l,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_align(l,LV_ALIGN_CENTER,x,y);
+    return l;
+}
+static lv_obj_t *text(const char *s,const lv_font_t *f,int color,int width,int y) {
+    return label(lv_scr_act(),s,f,color,width,0,y-180);
+}
+static void press(lv_event_t *event) {
+    enum action a=(enum action)(intptr_t)lv_event_get_user_data(event);
+    if (redraw) return;
+    switch (a) {
+        case EXIT_APP: done=1; break;
+        case SCAN: scan(); break;
+        case HOME_PAGE: case CANCEL: radio_off(); show(HOME,""); break;
+        case PREV: if (page>0) {page--;redraw=true;} break;
+        case NEXT: if ((page+1)*2<total) {page++;redraw=true;} break;
+        case FIRST: case SECOND: choose(2*page+(a==SECOND)); break;
+        case RECORD: case AGAIN: start_recording(); break;
+        case STOP: finish(NULL); break;
+    }
+}
+static lv_obj_t *button(enum action action,int x,int y,int w,int h,const char *name,int color) {
+    lv_obj_t *o=rect(x,y,w,h,h/2,color);
+    lv_obj_add_flag(o,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_bg_color(o,lv_color_hex(color==TILE ? 0x425775 : 0xffffff),LV_STATE_PRESSED);
+    lv_obj_add_event_cb(o,press,LV_EVENT_CLICKED,(void *)(intptr_t)action);
+    if (name) label(o,name,FONT(20),color==TILE?PALE:BG,w-8,0,0);
+    return o;
+}
+static void caption(const char *s,int color) {
+    lv_obj_t *l=text(s,FONT(14),color,202,43);
+    lv_obj_set_style_text_letter_space(l,2,0);
+}
+static void bars(int y, int color, bool live) {
+    static const int rhythm[]={4,9,15,24,13,38,58,28,14,8,22,40,18,12,7,5,3,3};
+    for (int i=0;i<BARS;i++) {
+        int h=live ? 4 : rhythm[abs(17-i)];
+        wave[i]=rect(180+(i-17)*7,y,4,h,2,live ? TILE : color);
+    }
+}
+static void mic(int y) {
+    rect(180,y,89,89,45,0x193b40);
+    rect(180,y+2,41,38,20,MINT);
+    rect(180,y,35,35,18,0x193b40);
+    rect(180,y-10,45,17,0,0x193b40);
+    rect(180,y-7,23,39,12,MINT);
+    rect(180,y+24,4,11,2,MINT);
+    rect(180,y+29,21,3,2,MINT);
+    for (int i=0;i<3;i++) rect(187,y-15+6*i,9,2,1,0x193b40);
+}
+static void duration(char *out, size_t n) {
+    unsigned seconds=clip.bytes/BYTES_SEC;
+    if (seconds<3600) snprintf(out,n,"%02u:%02u", seconds/60,seconds%60);
+    else snprintf(out,n,"%u:%02u:%02u", seconds/3600,seconds/60%60,seconds%60);
+}
+static void live_update(uint32_t now) {
+    if (now-last_paint<80) return;
+    last_paint=now;
+    char buf[24]; duration(buf,sizeof buf);
+    lv_label_set_text(clock_text,buf);
+    const char *status = !clip.bytes ? "Opening microphone..." :
+        (clip.bytes>BYTES_SEC*2 && clip.maximum<16) ? "No signal. Check mute." : selected.name;
+    if (strcmp(lv_label_get_text(signal_text),status)) lv_label_set_text(signal_text,status);
+    memmove(levels,levels+1,(BARS-1)*sizeof levels[0]);
+    levels[BARS-1]=clip.peak;
+    clip.peak=0;
+    for (int i=0;i<BARS;i++) {
+        int v=levels[i], h=4;
+        while (v>12) {h+=5;v/=2;}
+        lv_obj_set_height(wave[i],h);
+        lv_obj_set_y(wave[i],167-h/2);
+        lv_obj_set_style_bg_color(wave[i],lv_color_hex(levels[i]>31000?NOTE:h>4?MINT:0x374a61),0);
+    }
+}
+
+static void draw(void) {
+    redraw=false;
+    lv_obj_clean(lv_scr_act());
+    char buf[48];
+    switch (state) {
+        case HOME:
+            caption("RECORDER",MINT);
+            bars(113,0x32665f,false);
+            mic(113);
+            text("Voice memo",FONT(24),PALE,290,184);
+            text("Use a Bluetooth headset mic",FONT(14),MUTED,290,215);
+            button(SCAN,180,259,220,52,LV_SYMBOL_BLUETOOTH "  Find headset",MINT);
+            button(EXIT_APP,180,315,112,42,"Exit",TILE);
+            break;
+        case FINDING: case PAIRING: {
+            caption("BLUETOOTH",MINT);
+            lv_obj_t *spinner=lv_spinner_create(lv_scr_act(),1100,88);
+            lv_obj_set_size(spinner,62,62);
+            lv_obj_align(spinner,LV_ALIGN_CENTER,0,-74);
+            lv_obj_set_style_arc_color(spinner,lv_color_hex(TILE),LV_PART_MAIN);
+            lv_obj_set_style_arc_color(spinner,lv_color_hex(MINT),LV_PART_INDICATOR);
+            text(message,FONT(20),PALE,316,173);
+            if (state==PAIRING) text(selected.name,&names,MUTED,288,210);
+            else {
+                text("Put your headset in pairing mode.",FONT(14),MUTED,300,207);
+                text("Disconnect it from your phone.",FONT(14),MUTED,280,228);
+            }
+            button(CANCEL,180,287,152,50,"Cancel",TILE);
+            break;
+        }
+        case DEVICES:
+            caption("HEADSETS",MINT);
+            for (int j=0;j<2;j++) {
+                int i=page*2+j;
+                if (i>=total) break;
+                headset *d=&devices[i];
+                lv_obj_t *row=button(j?SECOND:FIRST,180,110+72*j,264,62,NULL,TILE);
+                label(row,d->name,&names,PALE,228,0,-10);
+                snprintf(buf,sizeof buf,"%s   %s",d->known ? "Paired" : "New",d->addr);
+                label(row,buf,FONT(12),MUTED,228,0,14);
+            }
+            if (page) button(PREV,91,248,55,44,LV_SYMBOL_LEFT,TILE);
+            snprintf(buf,sizeof buf,"%d / %d",page+1,(total+1)/2);
+            text(buf,FONT(14),MUTED,80,248);
+            if ((page+1)*2<total) button(NEXT,269,248,55,44,LV_SYMBOL_RIGHT,TILE);
+            button(HOME_PAGE,128,299,92,46,"Back",TILE);
+            button(SCAN,232,299,96,46,"Scan",MINT);
+            break;
+        case READY:
+            caption("MIC READY",MINT);
+            mic(108);
+            text(selected.name,&names,PALE,282,179);
+            text("8 kHz    /    Mono WAV",FONT(14),MUTED,240,207);
+            button(RECORD,180,254,200,55,"Record",RED);
+            button(HOME_PAGE,180,313,132,42,"Back",TILE);
+            break;
+        case RECORDING:
+            caption("RECORDING",RED);
+            duration(buf,sizeof buf);
+            clock_text=text(buf,FONT(48),PALE,307,99);
+            bars(167,MINT,true);
+            memset(levels,0,sizeof levels);
+            signal_text=text("Opening microphone...",&names,MUTED,283,222);
+            button(STOP,180,284,202,60,"Stop & save",RED);
+            last_paint=monotonic_ms();
+            break;
+        case SAVED:
+            caption("SAVED",MINT);
+            duration(buf,sizeof buf);
+            text(buf,FONT(40),PALE,273,95);
+            text("Recordings",FONT(14),MUTED,264,142);
+            text(clip.name,FONT(14),PALE,304,165);
+            if (*message) text(message,FONT(20),NOTE,294,206);
+            else text("WAV    /    8 kHz    /    Mono",FONT(14),MINT,266,205);
+            if (*pcm_path) button(AGAIN,180,258,220,50,"Record again",MINT);
+            else button(SCAN,180,258,220,50,"Find headset",MINT);
+            button(EXIT_APP,180,314,136,43,"Done",TILE);
+            break;
+        case PROBLEM:
+            caption("RECORDER",NOTE);
+            text(LV_SYMBOL_WARNING,FONT(40),NOTE,88,102);
+            text(message,FONT(20),PALE,323,162);
+            text("Check the card and headset.",FONT(14),MUTED,300,201);
+            button(HOME_PAGE,180,254,174,50,"Start over",MINT);
+            button(EXIT_APP,180,311,110,43,"Exit",TILE);
+            break;
+    }
+}
+static void build_ui(void) {
+    names=lv_font_montserrat_20; names.fallback=&hebrew_20;
+    lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(BG),0);
+    lv_obj_clear_flag(lv_scr_act(), LV_OBJ_FLAG_SCROLLABLE);
+    show(HOME,""); draw();
+}
+int main(void){
+    signal(SIGTERM,quit);
+    signal(SIGHUP,quit);
+    signal(SIGPIPE,SIG_IGN);
+    signal(SIGINT,quit);
+    const char *touch_path=NULL;
+    int result = -1;
+    struct fb_var_screeninfo original;
+    int framebuffer = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    if (framebuffer < 0) {
+        perror("open /dev/fb0");
+        return -1;
+    }
+    if (ioctl(framebuffer, FBIOGET_VSCREENINFO, &original) < 0) {
+        perror("FBIOGET_VSCREENINFO");
+        close(framebuffer);
+        return -1;
+    }
+    if (original.xres != SCREEN_SIZE || original.yres != SCREEN_SIZE ||
+        original.bits_per_pixel != 32 || original.yres_virtual < 2 * SCREEN_SIZE) {
+        fprintf(stderr, "Expected a 360x360 32-bit framebuffer with two pages\n");
+        close(framebuffer);
+        return -1;
+    }
+    if (!open_touch(touch_path)) {
+        fprintf(stderr, "Cannot open touch device: %s\n", touch_path ? touch_path : TOUCH_NAME);
+        close(framebuffer);
+        return -1;
+    }
+
+    lv_init();
+    fbdev_init();
+    if (!fbdev_is_ready()) {
+        fprintf(stderr, "Framebuffer page flipping is unavailable\n");
+        goto cleanup;
+    }
+
+    lv_disp_draw_buf_t buffer;
+    lv_disp_draw_buf_init(&buffer, pixels, NULL, SCREEN_SIZE * SCREEN_SIZE);
+    lv_disp_drv_t display;
+    lv_disp_drv_init(&display);
+    display.draw_buf = &buffer;
+    display.flush_cb = fbdev_flush;
+    display.hor_res = SCREEN_SIZE;
+    display.ver_res = SCREEN_SIZE;
+    display.rotated = LV_DISP_ROT_180;
+    display.sw_rotate = 1;
+    if (!lv_disp_drv_register(&display))
+        goto cleanup;
+
+    lv_indev_drv_t touch;
+    lv_indev_drv_init(&touch);
+    touch.type = LV_INDEV_TYPE_POINTER;
+    touch.read_cb = read_touch;
+    if (!lv_indev_drv_register(&touch))
+        goto cleanup;
+
+    build_ui();
+    uint32_t previous=monotonic_ms();
+    while(!done && fbdev_is_ready()){
+        uint32_t now=monotonic_ms();
+        lv_tick_inc(now-previous);previous=now;
+        poll_session(now);
+        if(redraw) draw();
+        if(state==RECORDING) live_update(now);
+        lv_timer_handler();usleep(5000);
+    }
+    result=0;
+cleanup:
+    finish(NULL);
+    radio_off();
+    evdev_close();fbdev_exit();
+    ioctl(framebuffer,FBIOPAN_DISPLAY,&original);
+    close(framebuffer);return result;
+}

@@ -1,10 +1,11 @@
-"""Build a single TF card ZIP from the four published app packages."""
+"""Build a single TF card ZIP from the five published app packages."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from hashlib import sha256
 
 root = Path(__file__).resolve().parents[1]
 packages = {
+    "recorder": "Recorder-TF.zip",
     "trainer": "Trainer-Plus-TF.zip",
     "plasma": "Plasma-Plus-TF.zip",
     "files": "Files-TF.zip",
