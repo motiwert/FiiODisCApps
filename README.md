@@ -9,7 +9,7 @@ Four community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play
 | [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
-| [Files](fiio-disc-files/) | Manage files and folders, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
+| [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 
 ## Installation
 
@@ -53,6 +53,8 @@ Bass makes the center pulse. Treble adds movement to the filaments. Drag a finge
 ## Files
 
 ![Files browser, actions, delete confirmation and image preview](fiio-disc-files/Files.png)
+
+Tap an MP3 to change its title, artist, album, track, album artist, disc, year or genre. Tap **Done** after editing each field, then **Save** to update the song. Leave enough free space for a temporary copy. See [MP3 tag support](fiio-disc-files/examples/files/README.md#edit-mp3-tags) for format limits.
 
 Tap a filename to read UTF-8 text or preview a PNG, JPEG, BMP or GIF image. GIF previews show the first frame. Files also creates folders, shows available space and supports English and Hebrew input.
 

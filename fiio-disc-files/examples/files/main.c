@@ -73,6 +73,7 @@ static void filename_style(lv_obj_t *label, const lv_font_t *font){
 static volatile sig_atomic_t done;
 static void quit(int sig){ (void)sig; done=1; }
 #include "storage.h"
+#include "id3.h"
 #include "preview.h"
 #include "drag.h"
 #include <sys/statvfs.h>
@@ -80,7 +81,9 @@ static Listing list;
 static size_t first,selected;
 static char clip[PATH_MAX],source[PATH_MAX],target[PATH_MAX],namebuf[1024],message[256];
 static enum operation op,clipop;
-static enum view {HOME,ACTIONS,EDIT,READER,BUSY,ALERT,TOOLS,CONFIRM_DELETE,LOADING,VIEWER} screen;
+static enum view {HOME,ACTIONS,EDIT,READER,BUSY,ALERT,TOOLS,CONFIRM_DELETE,LOADING,VIEWER,TAGS} screen;
+static Tags tags;
+static int tag_page,tag_index;
 static struct stat pending_delete;
 static enum view previous_view;
 static bool dirty,running;
@@ -92,7 +95,7 @@ static off_t position;
 static const char *layouts[]={"abcdefghijklmnopqrstuvwxyz._","ABCDEFGHIJKLMNOPQRSTUVWXYZ._","1234567890-_.,()[]+!@#$%&='~","אבגדהוזחטיכלמנסעפצקרשתךםןףץ."};
 enum {EXIT=1,UP,BACK,TOOLS_BTN,PASTE,MKDIR,PREV,NEXT,ENTER,READ,RENAME_BTN,COPY_BTN,MOVE_BTN,
       SAVE,MODE,SPACE,ERASE,CLEAR,CANCEL,ROOT_BTN,REFRESH,CLEAR_CLIP,DISMISS,
-      DELETE_BTN,DELETE_OK,VIEW_IMAGE,ROW=50,MORE=60,KEY=100};
+      DELETE_BTN,DELETE_OK,VIEW_IMAGE,EDIT_TAGS,SAVE_TAGS,TAG_ROW=40,ROW=50,MORE=60,KEY=100};
 static void event(lv_event_t*);
 static void show(enum view v){screen=v;dirty=true;}
 static void alert(const char *s){
@@ -108,7 +111,7 @@ static void reload(const char *path,const char *focus){
 }
 static void *work(void *unused){
     (void)unused;
-    result=apply(op,source,list.dir,namebuf,target);
+    result=op==WRITE_TAGS?save_tags(source,&tags):apply(op,source,list.dir,namebuf,target);
     atomic_store(&finished,true);
     return NULL;
 }
@@ -130,10 +133,21 @@ static void open_image(const char *path){
     lv_img_cache_invalidate_src(&preview);
     start_job(LOADING);
 }
+static void open_tags(const char *path){
+    int err=load_tags(path,&tags);
+    if(err){
+        show(ACTIONS);
+        alert(err==ENOTSUP?"Unsupported ID3 format":err==EILSEQ?
+              "Invalid MP3 or ID3 tag":strerror(err));
+        return;
+    }
+    strcpy(source,path);op=WRITE_TAGS;tag_page=0;show(TAGS);
+}
 static void poll_job(void){
     if(!running)return;
     if(!atomic_load(&finished)){
-        if(op==COPY&&screen==BUSY&&!dirty)lv_label_set_text_fmt(progress,"%u MiB",atomic_load(&copied_kib)/1024);
+        if((op==COPY||op==WRITE_TAGS)&&screen==BUSY&&!dirty)
+            lv_label_set_text_fmt(progress,"%u MiB",atomic_load(&copied_kib)/1024);
         return;
     }
     pthread_join(task,NULL);running=false;
@@ -144,6 +158,12 @@ static void poll_job(void){
             alert(result==EFBIG?"Image too large":result==EILSEQ?
                   "Invalid or unsupported image":strerror(result));
         }
+        return;
+    }
+    if(op==WRITE_TAGS){
+        show(result?TAGS:ACTIONS);
+        alert(!result?"Tags saved":result==ESTALE?"File changed. Reopen it.":
+              result==ECANCELED?"Save canceled":result==ENOSPC?"Not enough space for a copy":strerror(result));
         return;
     }
     if(result){
@@ -220,15 +240,27 @@ static void event(lv_event_t *ev){
         Entry e=list.entries[selected];
         if(id<MORE&&e.folder)reload(e.path,NULL);
         else if(id<MORE&&image_file(leaf(e.path)))open_image(e.path);
+        else if(id<MORE&&mp3_file(leaf(e.path)))open_tags(e.path);
         else if(id<MORE && text_file(leaf(e.path))){
             strcpy(source,e.path);position=0;show(READER);
         }else show(ACTIONS);
         return;
     }
+    if(id>=TAG_ROW&&id<TAG_ROW+TAG_COUNT&&screen==TAGS){
+        tag_index=id-TAG_ROW;
+        TagField *f=&tags.fields[tag_index];
+        if(f->locked){alert("This field is read-only");return;}
+        strcpy(namebuf,f->value);
+        layout=tag_index==TAG_TRACK||tag_index==TAG_YEAR||tag_index==TAG_DISC?2:0;
+        show(EDIT);return;
+    }
     switch(id){
     case EXIT:done=1;break;
     case DISMISS:show(previous_view);break;
-    case BACK:show(screen==READER||screen==VIEWER||screen==CONFIRM_DELETE?ACTIONS:HOME);break;
+    case BACK:
+        if(screen==EDIT&&op==WRITE_TAGS)show(TAGS);
+        else show(screen==READER||screen==VIEWER||screen==CONFIRM_DELETE||screen==TAGS?ACTIONS:HOME);
+        break;
     case UP:{
         char parent[PATH_MAX],old[PATH_MAX];
         strcpy(old,list.dir);strcpy(parent,old);
@@ -240,10 +272,16 @@ static void event(lv_event_t *ev){
     case REFRESH:reload(list.dir,NULL);break;
     case PREV:case NEXT:
         if(screen==READER)position+=id==NEXT?CHUNK:-CHUNK;
+        else if(screen==TAGS)tag_page=id==NEXT?1:0;
         else if(id==NEXT)first+=4;else first=first>4?first-4:0;
         dirty=true;break;
     case ENTER:reload(list.entries[selected].path,NULL);break;
     case VIEW_IMAGE:open_image(list.entries[selected].path);break;
+    case EDIT_TAGS:open_tags(list.entries[selected].path);break;
+    case SAVE_TAGS:
+        if(screen!=TAGS||!tags_changed(&tags))break;
+        atomic_store(&cancel_copy,false);atomic_store(&copied_kib,0);
+        start_job(BUSY);break;
     case READ:strcpy(source,list.entries[selected].path);position=0;show(READER);break;
     case COPY_BTN:case MOVE_BTN:
         strcpy(clip,list.entries[selected].path);clipop=id==COPY_BTN?COPY:MOVE;show(HOME);break;
@@ -272,6 +310,7 @@ static void event(lv_event_t *ev){
         if(strlen(s)>=sizeof namebuf){alert("Name too long");break;}
         strcpy(namebuf,s);
         if(id==MODE){layout=(layout+1)%4;dirty=true;break;}
+        if(op==WRITE_TAGS){strcpy(tags.fields[tag_index].value,namebuf);show(TAGS);break;}
         atomic_store(&cancel_copy,false);atomic_store(&copied_kib,0);
         start_job(BUSY);break;}
     case CANCEL:atomic_store(&cancel_copy,true);break;
@@ -318,7 +357,8 @@ static void paint_files(void){
         Entry e=list.entries[first+i];
         lv_label_set_text(names[i],leaf(e.path));
         lv_label_set_text(symbols[i],e.folder?LV_SYMBOL_DIRECTORY:
-                          image_file(leaf(e.path))?LV_SYMBOL_IMAGE:LV_SYMBOL_FILE);
+                          image_file(leaf(e.path))?LV_SYMBOL_IMAGE:
+                          mp3_file(leaf(e.path))?LV_SYMBOL_AUDIO:LV_SYMBOL_FILE);
         lv_obj_set_style_text_color(symbols[i],lv_color_hex(e.folder?GOLD:MINT),0);
     }
     if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
@@ -353,17 +393,19 @@ static void home(void){
     else item("+ Folder",0,141,128,40,MKDIR,MINT,false);
 }
 static void editor(void){
-    const char *labels[]={"Create","Rename","Paste","Move"};
+    const char *labels[]={"Create","Rename","Paste","Move","Done"};
     item("Back",-56,-129,76,42,BACK,PANEL,false);
     item(labels[op],45,-129,110,42,SAVE,MINT,false);
     field=lv_textarea_create(lv_scr_act());lv_textarea_set_one_line(field,true);
     lv_obj_set_style_text_font(field,&names20,0);
     lv_obj_set_style_pad_all(field,6,0);
     lv_obj_set_size(field,260,41);lv_obj_align(field,LV_ALIGN_CENTER,0,-81);
-    lv_textarea_set_max_length(field,255);lv_textarea_set_placeholder_text(field,"Name");
+    lv_textarea_set_max_length(field,255);
+    lv_textarea_set_placeholder_text(field,op==WRITE_TAGS?tag_names[tag_index]:"Name");
     lv_textarea_set_text(field,namebuf);lv_textarea_set_cursor_pos(field,LV_TEXTAREA_CURSOR_LAST);
     lv_obj_add_state(field,LV_STATE_FOCUSED);
     const char *p=layouts[layout];
+    if(op==WRITE_TAGS&&layout==2)p="1234567890-_.,()[]+!/@%&=:'?";
     for(int i=0;*p&&i<28;i++){
         char key[3]={0};key[0]=*p++;
         if((unsigned char)key[0]>=192)key[1]=*p++;
@@ -374,6 +416,27 @@ static void editor(void){
     item("Space",-21,114,78,36,SPACE,PANEL,true);
     item(LV_SYMBOL_BACKSPACE,55,114,62,36,ERASE,PANEL,false);
     item("Clear",0,151,92,31,CLEAR,PANEL,true);
+}
+static void tag_editor(void){
+    bool changed=tags_changed(&tags);
+    item(changed?"Cancel":"Back",-53,-129,95,42,BACK,PANEL,false);
+    if(changed)item("Save",53,-129,95,42,SAVE_TAGS,MINT,false);
+    else item("MP3 tags",53,-129,95,0,0,MINT,true);
+    title(leaf(source),-91);
+    for(int row=0;row<4;row++){
+        int i=4*tag_page+row;
+        TagField *f=&tags.fields[i];
+        const char *value=f->locked?"Read-only":*f->value?f->value:"Tap to add";
+        lv_obj_t *l=item(value,0,-52+45*row,276,41,TAG_ROW+i,PANEL,true);
+        lv_obj_set_width(l,151);lv_obj_align(l,LV_ALIGN_RIGHT_MID,-10,0);
+        lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_LEFT,0);
+        lv_obj_t *name=lv_label_create(lv_obj_get_parent(l));
+        lv_obj_set_style_text_font(name,&names14,0);
+        lv_obj_set_style_text_color(name,lv_color_hex(tag_changed(f)?GOLD:MINT),0);
+        lv_label_set_text(name,tag_names[i]);lv_obj_align(name,LV_ALIGN_LEFT_MID,11,0);
+    }
+    char page[32];snprintf(page,sizeof page,"ID3v2.%d  %d/2",tags.version,tag_page+1);
+    pages(tag_page>0,tag_page==0,125,page);
 }
 static void reader(void){
     back();title(leaf(source),-91);
@@ -428,6 +491,8 @@ static void draw(void){
         }
         if(!e.folder&&image_file(leaf(e.path)))
             item("View image",0,-9,222,46,VIEW_IMAGE,MINT,false);
+        else if(!e.folder&&mp3_file(leaf(e.path)))
+            item("Edit MP3 tags",0,-9,222,46,EDIT_TAGS,MINT,false);
         else item(e.folder?"Open folder":"View text",0,-9,222,46,e.folder?ENTER:READ,MINT,false);
         item("Copy",-64,47,117,46,COPY_BTN,PANEL,false);
         item("Move",64,47,117,46,MOVE_BTN,PANEL,false);
@@ -444,6 +509,7 @@ static void draw(void){
         item("Cancel",0,101,180,48,BACK,MINT,false);
         break;}
     case EDIT:editor();break;
+    case TAGS:tag_editor();break;
     case READER:reader();break;
     case LOADING:
         title("Opening image...",-24);
@@ -457,9 +523,9 @@ static void draw(void){
         item(dimensions,0,145,180,0,0,WHITE,true);
         break;}
     case BUSY:
-        title(op==COPY?"Copying...":"Saving...",-60);
-        item(namebuf,0,-15,288,0,0,WHITE,false);
-        if(op==COPY){
+        title(op==COPY?"Copying...":op==WRITE_TAGS?"Saving tags...":"Saving...",-60);
+        item(op==WRITE_TAGS?leaf(source):namebuf,0,-15,288,0,0,WHITE,false);
+        if(op==COPY||op==WRITE_TAGS){
             progress=item("0 MiB",0,28,240,0,0,GOLD,false);
             item("Cancel",0,89,160,48,CANCEL,PANEL,false);
         }

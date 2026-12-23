@@ -43,14 +43,17 @@ static int delete_info(Entry e,struct stat *st){
     if(lstat(e.path,st))return errno;
     return (e.folder?S_ISDIR(st->st_mode):S_ISREG(st->st_mode))?0:ESTALE;
 }
+static bool same_item(const struct stat *a,const struct stat *b){
+    return a->st_dev==b->st_dev&&a->st_ino==b->st_ino&&a->st_size==b->st_size&&
+           a->st_ctim.tv_sec==b->st_ctim.tv_sec&&a->st_ctim.tv_nsec==b->st_ctim.tv_nsec&&
+           a->st_mtim.tv_sec==b->st_mtim.tv_sec&&a->st_mtim.tv_nsec==b->st_mtim.tv_nsec;
+}
 static int delete_item(Entry e,const struct stat *confirmed){
     // Recheck the card, path and selection after the user has read the prompt.
     struct stat st;
     int err=delete_info(e,&st);
     if(err)return err;
-    if(st.st_dev!=confirmed->st_dev||st.st_ino!=confirmed->st_ino||
-       st.st_size!=confirmed->st_size||st.st_ctim.tv_sec!=confirmed->st_ctim.tv_sec||
-       st.st_ctim.tv_nsec!=confirmed->st_ctim.tv_nsec)return ESTALE;
+    if(!same_item(&st,confirmed))return ESTALE;
     // Let the filesystem reject nonempty folders, including hidden contents.
     return (e.folder?rmdir(e.path):unlink(e.path))?errno:0;
 }
@@ -64,6 +67,30 @@ static int move_new(const char *from,const char *to){
     if(!lstat(to,&st))return EEXIST;
     if(errno!=ENOENT)return errno;
     return rename(from,to)?errno:0;
+}
+static int write_all(int fd,const void *data,size_t size){
+    const unsigned char *p=data;
+    while(size){
+        ssize_t n=write(fd,p,size);
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0)return n<0?errno:EIO;
+        p+=n;size-=n;
+    }
+    return 0;
+}
+static int transfer(int in,int out,off_t remaining){
+    while(remaining){
+        if(atomic_load(&cancel_copy))return ECANCELED;
+        size_t want=remaining<(off_t)sizeof block?(size_t)remaining:sizeof block;
+        ssize_t n=read(in,block,want);
+        if(n<0&&errno==EINTR)continue;
+        if(n<=0)return n<0?errno:EIO;
+        int err=write_all(out,block,n);
+        if(err)return err;
+        remaining-=n;
+        atomic_fetch_add(&copied_kib,n/1024);
+    }
+    return 0;
 }
 static int duplicate(const char *from,const char *to,int depth,dev_t dev){
     if(atomic_load(&cancel_copy))return ECANCELED;
@@ -101,25 +128,11 @@ static int duplicate(const char *from,const char *to,int depth,dev_t dev){
     if(opened.st_dev!=dev || opened.st_ino!=st.st_ino || !S_ISREG(opened.st_mode)){
         close(in);return EIO;
     }
-    off_t remaining=opened.st_size;
     int out=open(to,O_CREAT|O_WRONLY|O_EXCL,0644);
     if(out<0){err=errno;close(in);return err;}
-    while(!err){
-        if(atomic_load(&cancel_copy)){err=ECANCELED;break;}
-        ssize_t n=read(in,block,sizeof block);
-        if(n<0 && errno==EINTR)continue;
-        if(n<0){err=errno;break;}
-        if(!n){if(remaining)err=EIO;break;}
-        if(n>remaining){err=EIO;break;}
-        remaining-=n;
-        for(ssize_t pos=0;pos<n;){
-            ssize_t w=write(out,block+pos,n-pos);
-            if(w<0 && errno==EINTR)continue;
-            if(w<=0){err=w<0?errno:EIO;break;}
-            pos+=w;
-        }
-        atomic_fetch_add(&copied_kib,n/1024);
-    }
+    err=transfer(in,out,opened.st_size);
+    if(!err&&fstat(in,&st))err=errno;
+    if(!err&&!same_item(&opened,&st))err=EIO;
     if(!err&&fsync(out))err=errno;
     if(close(out)&&!err)err=errno;
     close(in);
@@ -127,7 +140,7 @@ static int duplicate(const char *from,const char *to,int depth,dev_t dev){
     if(err)unlink(to);
     return err;
 }
-enum operation {NEW_DIR,RENAME,COPY,MOVE};
+enum operation {NEW_DIR,RENAME,COPY,MOVE,WRITE_TAGS};
 static bool partial;
 static int apply(enum operation op,const char *src,const char *dir,const char *name,char *target){
     partial=false;

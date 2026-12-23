@@ -157,6 +157,67 @@ static void delete_cases(void){
     tap(DISMISS);assert(screen==HOME);
     puts("Confirmed deletion, double tap, clipboard, hidden contents and replaced items passed");
 }
+static void tag_cases(void){
+    char dir[PATH_MAX],file[PATH_MAX];
+    assert(!apply(NEW_DIR,"",ROOT,"Music",dir));
+    assert(!join(file,dir,"Sunrise.MP3")&&mp3_file(file)&&!mp3_file("mp3.zip"));
+    static const unsigned char audio[70000]={0xff,0xfb,0x90,0x64,[69999]=42};
+    static const unsigned char art[]="APIC\0\0\0\020\0\0\0image/png\0\3\0abc";
+    static const unsigned char title_frame[]="TIT2\0\0\0\10\0\0\0Sunrise";
+    for(int v=3;v<=4;v++){
+        unsigned char head[10]={'I','D','3',v,0,0,0,0,0,sizeof art+sizeof title_frame-2};
+        FILE *f=fopen(file,"wb");assert(f);
+        assert(fwrite(head,1,10,f)==10);
+        assert(fwrite(title_frame,1,sizeof title_frame-1,f)==sizeof title_frame-1);
+        assert(fwrite(art,1,sizeof art-1,f)==sizeof art-1);
+        assert(fwrite(audio,1,sizeof audio,f)==sizeof audio&&!fclose(f));
+        reload(dir,NULL);draw();tap(ROW);
+        assert(screen==TAGS&&tags.version==v&&!strcmp(tags.fields[TAG_TITLE].value,"Sunrise"));
+        tap(TAG_ROW);tap(CLEAR);tap(KEY+1);tap(SAVE);tap(BACK);
+        assert(screen==ACTIONS);tap(EDIT_TAGS);assert(!strcmp(tags.fields[TAG_TITLE].value,"Sunrise"));
+        tap(TAG_ROW+TAG_ARTIST);tap(MODE);tap(MODE);tap(MODE);tap(KEY);tap(KEY+1);tap(SAVE);
+        assert(!strcmp(tags.fields[TAG_ARTIST].value,"אב")&&tags_changed(&tags));
+        tap(TAG_ROW+TAG_TRACK);tap(KEY+1);tap(SAVE);tap(NEXT);
+        tap(TAG_ROW+TAG_YEAR);lv_textarea_set_text(field,"2025");tap(SAVE);tap(PREV);
+        snap("tags.ppm");
+        tap(SAVE_TAGS);
+        while(running){poll_job();usleep(1000);}
+        assert(screen==ALERT&&!strcmp(message,"Tags saved"));draw();tap(DISMISS);tap(EDIT_TAGS);
+        assert(!strcmp(tags.fields[TAG_ARTIST].value,"אב")&&!strcmp(tags.fields[TAG_TRACK].value,"2"));
+        assert(!strcmp(tags.fields[TAG_YEAR].value,"2025")&&!tags_changed(&tags));
+        strcpy(tags.fields[TAG_ALBUM].value,"א Song 😀");
+        memset(tags.fields[TAG_GENRE].value,'X',200);
+        tags.fields[TAG_GENRE].value[200]=0;
+        tags.fields[TAG_TITLE].value[0]=0;
+        struct stat original=tags.stamp;
+        fault=SHORT_SOURCE;assert(save_tags(file,&tags)==EIO);
+        fault=CANCEL_COPY;assert(save_tags(file,&tags)==ECANCELED);
+        atomic_store(&cancel_copy,false);fault=NORMAL;
+        struct stat st;assert(!stat(file,&st)&&same_item(&st,&original));
+        assert(!save_tags(file,&tags)&&save_tags(file,&tags)==ESTALE);
+        assert(!load_tags(file,&tags)&&tags.version==v&&!tags.fields[TAG_TITLE].offset);
+        assert(!strcmp(tags.fields[TAG_ALBUM].value,"א Song 😀")&&strlen(tags.fields[TAG_GENRE].value)==200);
+        int fd=open(file,O_RDONLY);assert(fd>=0);
+        unsigned char readback[sizeof audio];
+        assert(!read_at(fd,10,readback,sizeof art-1)&&!memcmp(readback,art,sizeof art-1));
+        assert(!read_at(fd,tags.audio,readback,sizeof audio)&&!memcmp(readback,audio,sizeof audio));
+        close(fd);reload(dir,NULL);draw();assert(list.count==1);
+    }
+    FILE *f=fopen(file,"wb");assert(f);
+    assert(fwrite(audio,1,sizeof audio,f)==sizeof audio&&!fclose(f));
+    assert(!load_tags(file,&tags)&&!tags.audio);
+    strcpy(tags.fields[TAG_TITLE].value,"New title");
+    assert(!save_tags(file,&tags)&&!load_tags(file,&tags)&&!strcmp(tags.fields[0].value,"New title"));
+    strcpy(source,file);write_text("not a real MP3");
+    assert(load_tags(file,&tags)==EILSEQ);
+    write_text("ID3\2invalid");assert(load_tags(file,&tags)==ENOTSUP);
+    f=fopen(file,"wb");assert(f&&fwrite("ID3\3\0\0\0\0\0\177",1,10,f)==10&&!fclose(f));
+    assert(load_tags(file,&tags)==EILSEQ);
+    TagField tmp={0};
+    assert(!decode_text(&tmp,(const unsigned char*)"\3a\0b",4));
+    assert(decode_text(&tmp,(const unsigned char*)"\2\5\320",3)&&!strcmp(tmp.value,"א"));
+    puts("MP3 ID3v2.3/v2.4, tag creation, Unicode, cover art, cancellation and audio preservation passed");
+}
 int main(){
  lv_init();lv_disp_draw_buf_t buf;lv_disp_draw_buf_init(&buf,pixels,NULL,360*360);
  lv_disp_drv_t d;lv_disp_drv_init(&d);d.draw_buf=&buf;d.hor_res=d.ver_res=360;d.flush_cb=flush;d.full_refresh=1;lv_disp_t *display=lv_disp_drv_register(&d);assert(display);
@@ -220,6 +281,7 @@ int main(){
  puts("Drag and tap passed");
  preview_cases();
  delete_cases();
+ tag_cases();
  lv_indev_delete(indev);
  lv_disp_remove(display);
  lv_mem_free(d.draw_ctx);

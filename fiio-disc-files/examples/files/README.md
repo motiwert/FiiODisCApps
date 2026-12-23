@@ -14,6 +14,16 @@ Tap the keyboard mode button to switch between lowercase, uppercase, numbers and
 
 Tap **… → Delete**. Check the name, then tap **Cancel** to go back or **Delete** to remove the item permanently. There is no undo. Files refuses to delete a folder that contains anything, including hidden files. Deleting the item on the clipboard also clears the clipboard.
 
+## Edit MP3 tags
+
+1. Tap an MP3 filename or choose **… → Edit MP3 tags**. The first page shows title, artist, album and track. Use the right arrow for album artist, disc, year and genre.
+2. Tap a field and edit it with the English or Hebrew keyboard. The number layout includes `/` for values such as `3/12`. Tap **Done** to keep the edit on screen. Use **Clear → Done** to remove a field. **Back** leaves that field unchanged.
+3. Check the fields highlighted in gold. Tap **Save** to update the file or **Cancel** to discard all pending edits. If the stock player still shows the old values, update its media library.
+
+Keep a backup and enough free space for a second copy of the song. Files copies the original audio, artwork and untouched frames into a temporary file in the same folder. It flushes the copy and checks the original again before renaming the copy over it. Cancellation before replacement leaves the original intact. Keep the card inserted and the DISC powered on throughout the save.
+
+Files edits ordinary ID3v2.3 and ID3v2.4 tags up to 16 MiB and creates ID3v2.3 when there is no leading ID3v2 tag. Legacy ID3v1 trailers remain unchanged. Duplicate, flagged, multivalue or oversized text frames can appear as read-only. Each editable field holds up to 255 characters. The editor rejects ID3v2.2, tags with extended headers, unsynchronisation or footers, and malformed headers.
+
 ## View files
 
 Tap a PNG, JPEG (`.jpg` or `.jpeg`), BMP or GIF file, or choose **… → View image**. The preview fits the picture to the screen and shows the original dimensions. GIF previews show the first frame. Tap **Back** to return to the file actions.
