@@ -8,7 +8,7 @@ Hold either pitch or speed adjustment to repeat. Tap the green Pitch or purple S
 
 Speed ranges from 50% to 150% in steps of 5%. Tap the Speed value to reset to 100%. Tap the Pitch value to reset to zero. Both controls work during playback. Try +2 and 75% to practice an A minor song in B minor at three-quarter speed. Extreme settings may produce audible artifacts.
 
-This standalone player supports the DISC DAC and Bluetooth transmit. It cannot modify the stock player's stream. It does not detect the key or change files. Playback depends on the firmware decoder and DAC. Only mono or stereo sources are accepted. Show all also lists non-audio files, so choose audio files only. The browser can be tested with `gcc test_browser.c -o build/browser-test && build/browser-test` after building the app. Hebrew filenames and folder names use embedded Noto Sans Hebrew with LVGL bidirectional text. Other scripts and vowel mark placement may be limited. Run `bash check-hebrew.sh` from examples/trainer to test the fonts and text order. Large shifts or complex material may sound rough, especially on percussion. Device performance and firmware compatibility are unverified.
+This standalone player supports the DISC DAC and Bluetooth transmit. It cannot modify the stock player's stream. It estimates the original key using decoded PCM before pitch/tempo changes, and shows the transposed key. It does not change files. Playback depends on the firmware decoder and DAC. Only mono or stereo sources are accepted. Show all also lists non-audio files, so choose audio files only. The browser can be tested with `gcc test_browser.c -o build/browser-test && build/browser-test` after building the app. Hebrew filenames and folder names use embedded Noto Sans Hebrew with LVGL bidirectional text. Other scripts and vowel mark placement may be limited. Run `bash check-hebrew.sh` from examples/trainer to test the fonts and text order. Large shifts or complex material may sound rough, especially on percussion. Device performance and firmware compatibility are unverified.
 
 ## Build in WSL
 
@@ -27,3 +27,5 @@ The test substitutes a frequency counter for hardware output. It checks all 273 
 See [Bluetooth setup](Bluetooth.md) for wireless playback.
 
 The Plus version uses a 24-tap band-limited resampler, a raised-cosine crossfade and normalized stereo waveform matching. Neutral playback bypasses filtering. Large pitch or tempo changes can still color complex recordings and stretch percussion. The extra processing may be demanding for high sample rates. For host measurements run `gcc -O3 quality.c -lm -o build/quality && build/quality` after building.
+
+Key detection uses a bounded-memory FFT, pitch-class accumulation and major/minor profile correlation (not libKeyFinder). Compile `gcc -O2 test_key.c -lm -o /tmp/test-key` and run it for all 24 isolated triad tests. It is approximate and requires real-song and on-device validation.

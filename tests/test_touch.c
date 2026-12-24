@@ -11,6 +11,10 @@ void radio_ui_open(lv_obj_t *p,const lv_font_t *f,bool bt){}
 music_status music_get_status(void){return MUSIC_STOPPED;}
 void music_stop(void){}
 void set_pitch(int n){}
+#ifdef TRAINER
+int music_get_key(void){return 21;}
+void music_clear_key(void){}
+#endif
 void set_speed(int n){}
 void music_set_attenuation(unsigned v){}
 int music_play(disc_hw_audio *a,const char *p){return 0;}
@@ -45,6 +49,14 @@ static void exercise(void){
     puts("Theremin touch, route change, release and buttons passed");
 #else
     build_ui();
+#ifdef TRAINER
+    assert(!strcmp(lv_label_get_text(key_label),"Key: Am  >  Am"));
+    step(1,299,141);step(0,299,141);
+    step(1,299,141);step(0,299,141);
+    assert(pitch==2&&!strcmp(lv_label_get_text(key_label),"Key: Am  >  Bm"));
+    step(1,180,141);step(0,180,141);
+    assert(pitch==0);
+#endif
 #ifdef PLASMA
     step(1,180,180);step(1,213,175);assert(held && dragged && !visible);
     step(0,213,175);assert(!held && !visible);

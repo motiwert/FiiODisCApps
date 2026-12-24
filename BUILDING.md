@@ -16,7 +16,7 @@ If you already have the SDK, set `export SDK_ROOT=/path/to/snowsky_disc_third_pa
 ## Build
 
 ```bash
-# Build all five apps
+# Build all six apps
 ./scripts/build.sh
 
 # Build one or more selected apps
@@ -51,9 +51,11 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in all three audio apps |
 | Files | Copy, move, rename, interrupted reads, cancellation, folder boundaries, UTF-8 pagination, keyboard input, scrolling, delete confirmation, replaced items, nonempty folders, PNG, progressive JPEG, BMP, GIF, transparency, scaling and invalid images |
 | Recorder | Simulated Bluetooth discovery and pairing, HFP and HSP microphone filtering, touch controls, fragmented samples, WAV rate and pitch, headset replay and reconnection, confirmed deletion, older memo conversion, storage failures, disconnects and timeouts |
+| Toolbox | All 732 keyboard chord/inversion combinations, complete guitar shape pitch classes, exact reverse chord lookup, reference frequency, metronome sample clock, screen navigation and touch input |
+| Trainer key detection | All 24 isolated major/minor reference triads, silence and key transposition |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
-The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All five UIs run on simulated 360 × 360 displays.
+The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All six UIs run on simulated 360 × 360 displays.
 
 ### Check on the DISC
 
@@ -68,6 +70,8 @@ Use a backed-up card and start at low volume. These checks require physical hard
 7. On a spare copy of an MP3 with cover art, edit the artist and track. Cancel once, then save and reopen the file. Verify playback, artwork and new values after a library update.
 
 8. In Recorder, connect an HFP headset, speak for ten seconds and tap **Stop & save → Play**. Check voice pitch and duration. Choose **Delete → Keep** and **Record again**. Save a second memo and confirm its deletion. Verify that the first memo still plays at normal speed in the DISC file browser. Test headset disconnection and reconnection during review. If an old Recorder WAV is available, use **Old WAVs → Convert** and compare the copy with the original.
+
+9. In Toolbox, check reference pitches against an instrument, metronome timing, all five screens, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate.
 
 ## Update downloads
 

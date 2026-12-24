@@ -57,3 +57,12 @@ gcc "${common[@]}" "${flags[@]}" "$dir"/{test_recorder,record,hebrew_20}.c "$wor
 sh -n "$dir/headset.sh"
 script="$PWD/$dir"
 (cd "$work" && sh "$script/test_headset.sh" "$script/headset.sh")
+
+echo "Testing Toolbox and Trainer key detection"
+dir=fiio-disc-toolbox/examples/toolbox
+gcc "${common[@]}" "$dir/test_toolbox.c" -lm -o "$work/toolbox-theory"
+"$work/toolbox-theory"
+gcc "${common[@]}" "${flags[@]}" "$dir/test_ui.c" "$work/host.a" -lm -o "$work/toolbox-ui"
+(cd "$work" && ./toolbox-ui)
+gcc "${common[@]}" fiio-disc-trainer/examples/trainer/test_key.c -lm -o "$work/key-test"
+"$work/key-test"

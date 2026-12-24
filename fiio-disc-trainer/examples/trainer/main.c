@@ -1,4 +1,5 @@
 #include "music.h"
+#include "key_detect.h"
 #include "radio_ui.h"
 #include "audio_out.h"
 #include "disc_hw.h"
@@ -84,7 +85,7 @@ static bool all;
 static lv_obj_t *player,*picker,*rows[5],*folder,*page_label,*filter;
 static int speed=100, pitch, volume=4;
 static disc_hw_audio *dac;
-static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol;
+static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol,*key_label;
 static const char *error;
 static int bt_volume=4;
 enum { EXIT_APP, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
@@ -109,6 +110,13 @@ static void refresh(void){
     music_status st=music_get_status();
     lv_label_set_text(state,error ? error : !files.count ? "Tap Open to choose a track" : states[st]);
     lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_STOP "  Stop":LV_SYMBOL_PLAY "  Play");
+    static const char *names[]={"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
+    int original=music_get_key();
+    int current=key_transpose(original,pitch);
+    if(original>=0 && current>=0)
+        lv_label_set_text_fmt(key_label,"Key: %s%s  >  %s%s",names[original%12],original>=12?"m":"",names[current%12],current>=12?"m":"");
+    else
+        lv_label_set_text(key_label,st==MUSIC_PLAYING?"Key: estimating...":"Key: --");
     lv_label_set_text_fmt(value,pitch>0?" +%d":" %d",pitch);
     lv_label_set_text_fmt(tempo_label,"%d%%",speed);
     lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
@@ -178,6 +186,7 @@ static bool choose(int id){
         else{
             music_stop();
             release(&files);
+            music_clear_key();
             files=browse;
             browse=(Listing){0};
             index_now=n;
@@ -207,6 +216,7 @@ static void clicked(lv_event_t *ev){
     case PREV: case NEXT:
         if(!files.count) break;
         music_stop();
+        music_clear_key();
         error=NULL;
         if(id==NEXT) index_now=index_now+1==files.count?files.first:index_now+1;
         else index_now=index_now==files.first?files.count-1:index_now-1;
@@ -299,20 +309,22 @@ static void build_ui(void){
     item("Exit",-69,-130,62,42,EXIT_APP);
     item(LV_SYMBOL_BLUETOOTH,-7,-130,50,42,BT);
     item("Open",61,-130,74,42,OPEN);
-    track=item("Trainer",0,-94,0,20,-1);
+    track=item("Trainer",0,-95,0,20,-1);
     names14=lv_font_montserrat_14; names14.fallback=&hebrew_14;
     names20=lv_font_montserrat_20; names20.fallback=&hebrew_20;
     filename_style(track,&names20);
     lv_obj_set_width(track,248);
     lv_label_set_long_mode(track,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(track,LV_TEXT_ALIGN_CENTER,0);
-    item(LV_SYMBOL_MINUS,-119,-53,56,50,DOWN);
-    value=item("0",0,-53,168,50,RESET);
-    item(LV_SYMBOL_PLUS,119,-53,56,50,UP);
-    item(LV_SYMBOL_MINUS,-119,3,56,50,SLOW);
-    tempo_label=item("100%",0,3,168,50,NORMAL);
-    item(LV_SYMBOL_PLUS,119,3,56,50,FAST);
-    state=item("",0,39,0,14,-1);
+    key_label=item("Key: --",0,-72,0,14,-1);
+    lv_obj_set_style_text_color(key_label,lv_color_hex(0xffc276),0);
+    item(LV_SYMBOL_MINUS,-119,-39,56,44,DOWN);
+    value=item("0",0,-39,168,44,RESET);
+    item(LV_SYMBOL_PLUS,119,-39,56,44,UP);
+    item(LV_SYMBOL_MINUS,-119,9,56,44,SLOW);
+    tempo_label=item("100%",0,9,168,44,NORMAL);
+    item(LV_SYMBOL_PLUS,119,9,56,44,FAST);
+    state=item("",0,41,0,14,-1);
     item(LV_SYMBOL_PREV,-100,76,56,50,PREV);
     play=item("Play",0,76,128,50,PLAY);
     item(LV_SYMBOL_NEXT,100,76,56,50,NEXT);
@@ -412,6 +424,7 @@ int main(void){
     if(radio_restore(&bt_volume))radio_ui_open(player,&names20,true);
     unsigned route=audio_out_route_version();
     music_status last=MUSIC_STOPPED;
+    int last_key=KEY_UNKNOWN;
     uint32_t previous=monotonic_ms();
     while(!done && fbdev_is_ready()){
         uint32_t now=monotonic_ms();
@@ -425,7 +438,8 @@ int main(void){
             refresh();
         }
         music_status st=music_get_status();
-        if(last!=st){last=st;refresh();}
+        int key=music_get_key();
+        if(last!=st||last_key!=key){last=st;last_key=key;refresh();}
         lv_timer_handler();
         usleep(5000);
     }

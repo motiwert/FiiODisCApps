@@ -1,0 +1,454 @@
+#include "audio_out.h"
+#include "disc_hw.h"
+#include "lvgl/lvgl.h"
+#include "fbdev.h"
+#include "evdev.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <getopt.h>
+#include <glob.h>
+#include <limits.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <time.h>
+#include <unistd.h>
+
+#define SCREEN_SIZE 360
+#define TOUCH_NAME "cst816t"
+
+static lv_color_t pixels[SCREEN_SIZE * SCREEN_SIZE];
+static bool open_touch(const char *path)
+{
+    if (path)
+        return evdev_set_file(path);
+
+    glob_t devices = {0};
+    bool opened = false;
+    if (glob("/dev/input/event*", 0, NULL, &devices) == 0) {
+        for (size_t i = 0; i < devices.gl_pathc; ++i) {
+            char name[64] = {0};
+            int fd = open(devices.gl_pathv[i], O_RDONLY | O_CLOEXEC);
+            if (fd < 0)
+                continue;
+            int result = ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+            close(fd);
+            if (result > 0 && strcmp(name, TOUCH_NAME) == 0) {
+                opened = evdev_set_file(devices.gl_pathv[i]);
+                break;
+            }
+        }
+    }
+    globfree(&devices);
+    return opened;
+}
+
+static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
+{
+    data->continue_reading = evdev_read(driver, data);
+}
+
+static uint32_t monotonic_ms(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint32_t)((uint64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000);
+}
+#include "theory.h"
+#include "reference.h"
+
+static volatile sig_atomic_t done;
+static void quit(int sig){(void)sig;done=1;}
+static atomic_bool stop_audio;
+static atomic_int audio_status;
+enum { AUDIO_IDLE, AUDIO_STARTING, AUDIO_READY, AUDIO_ERROR };
+static pthread_mutex_t command_lock=PTHREAD_MUTEX_INITIALIZER;
+static Command command;
+static pthread_t audio_worker;
+static bool worker_started;
+static unsigned serial;
+static void *audio_loop(void *unused){
+    (void)unused;
+    disc_hw_audio *dac=NULL;
+    audio_out *out=NULL;
+    if(disc_hw_audio_open(&dac,RATE)||disc_hw_audio_set_attenuation(dac,76,76))goto failure;
+    out=audio_out_open(RATE,false);if(!out)goto failure;
+    Voice v={0};
+    int32_t samples[BLOCK*2];
+    atomic_store(&audio_status,AUDIO_READY);
+    while(!atomic_load(&stop_audio)){
+        pthread_mutex_lock(&command_lock);Command c=command;pthread_mutex_unlock(&command_lock);
+        render_reference(&v,&c,samples);
+        if(audio_out_write(out,samples,BLOCK))goto failure;
+    }
+    goto cleanup;
+failure:
+    atomic_store(&audio_status,AUDIO_ERROR);
+cleanup:
+    audio_out_close(out);
+    if(dac)disc_hw_audio_close(dac);
+    return NULL;
+}
+static void stop_sound(void){
+    if(worker_started){atomic_store(&stop_audio,true);pthread_join(audio_worker,NULL);worker_started=false;}
+    atomic_store(&audio_status,AUDIO_IDLE);
+}
+static void play_command(Command c){
+    c.serial=++serial;
+    pthread_mutex_lock(&command_lock);command=c;pthread_mutex_unlock(&command_lock);
+    if(atomic_load(&audio_status)==AUDIO_ERROR)stop_sound();
+    if(!worker_started){
+        atomic_store(&stop_audio,false);atomic_store(&audio_status,AUDIO_STARTING);
+        worker_started=pthread_create(&audio_worker,NULL,audio_loop,NULL)==0;
+        if(!worker_started)atomic_store(&audio_status,AUDIO_ERROR);
+    }
+}
+enum { HOME, METRONOME, WHISTLE, SCALES, CHORDS, FIFTHS, FINDER };
+enum { BACK=1, EXIT_APP, VOLUME, BPM_DOWN, BPM_UP, TAP, METER, SUBDIVISION, RAMP,
+       PLAY_SOUND, INSTRUMENT, NOTE_DOWN, NOTE_UP, CAL_DOWN, CAL_UP,TIMBRE,
+       ROOT_DOWN,ROOT_UP,TYPE_DOWN,TYPE_UP,VIEW,INVERSION,VOICING,DIRECTION,
+       FIND, CLEAR, CIRCLE_BASE=100, NOTE_BASE=200, HOME_BASE=300 };
+static const unsigned bg=0x0d1727, panel=0x20344b, mint=0x79ebd0, gold=0xffc27c, white=0xf0f6ff, muted=0xa1b9ce;
+static lv_obj_t *screen,*audio_label,*header_label;
+static bool rebuild;
+static int page=HOME,volume=2,bpm=100,beats=4,sub=1,ramp=0;
+static uint32_t tap_time;
+static int tap_count,tap_sum;
+static int instrument=0,selected_note=0,chromatic_note=69,a4=440,timbre=0;
+static int root=0,scale_type=0,chord_type=0,inversion=0,voicing=0,view=0,descending=0,circle=0;
+static unsigned selected_mask;
+static Shape shapes[SHAPES];static int shape_count;
+static bool playing;
+static int last_audio=-1;
+
+static lv_obj_t *label_at(lv_obj_t *p,const char *s,int x,int y,int size,unsigned color){
+    lv_obj_t *o=lv_label_create(p);lv_label_set_text(o,s);
+    lv_obj_set_style_text_font(o,size==24?&lv_font_montserrat_24:size==20?&lv_font_montserrat_20:&lv_font_montserrat_14,0);
+    lv_obj_set_style_text_color(o,lv_color_hex(color),0);
+    lv_obj_align(o,LV_ALIGN_CENTER,x,y);
+    return o;
+}
+static void on_click(lv_event_t *e);
+static lv_obj_t *button_at(const char *s,int x,int y,int w,int h,int id,unsigned color,int size){
+    lv_obj_t *o=lv_btn_create(screen);lv_obj_set_size(o,w,h);lv_obj_align(o,LV_ALIGN_CENTER,x,y);
+    lv_obj_set_style_radius(o,h/2,0);lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
+    lv_obj_set_style_bg_color(o,lv_color_hex(0x42627b),LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(o,0,0);lv_obj_set_style_pad_all(o,0,0);
+    lv_obj_add_event_cb(o,on_click,LV_EVENT_CLICKED,(void*)(intptr_t)id);
+    label_at(o,s,0,0,size,color==mint||color==gold?bg:white);
+    return o;
+}
+static void rect(int x,int y,int w,int h,unsigned color,int id){
+    lv_obj_t *o=lv_obj_create(screen);lv_obj_remove_style_all(o);lv_obj_set_size(o,w,h);lv_obj_set_pos(o,x,y);
+    lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
+    if(id>=0){lv_obj_add_flag(o,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(o,on_click,LV_EVENT_CLICKED,(void*)(intptr_t)id);}
+}
+static void dot_at(int x,int y,int radius,unsigned color){
+    lv_obj_t *o=lv_obj_create(screen);lv_obj_remove_style_all(o);lv_obj_set_size(o,2*radius,2*radius);
+    lv_obj_set_pos(o,x-radius,y-radius);lv_obj_set_style_radius(o,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
+    lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
+}
+static void audio_update(void){
+    if(!playing){stop_sound();return;}
+    Command c={.mode=QUIET,.a4=a4,.volume=volume,.timbre=timbre};
+    if(page==METRONOME){c.mode=METRO;c.bpm=bpm;c.beats=beats;c.sub=sub;c.ramp=ramp;}
+    else if(page==WHISTLE){
+        c.mode=TONE;c.count=1;
+        c.midi[0]=instrument==0?guitar[selected_note]:instrument==1?violin[selected_note]:chromatic_note;
+    }else if(page==SCALES){
+        const Formula *f=&scales[scale_type];
+        c.mode=SCALE;c.count=f->count+1;c.down=descending;
+        for(int i=0;i<f->count;++i)c.midi[i]=60+root+f->semi[i];
+        c.midi[f->count]=72+root;
+    }else if(page==CHORDS){
+        const Formula *f=&chords[chord_type];c.mode=CHORD;
+        if(view){
+            if(!shape_count){playing=false;stop_sound();return;}
+            for(int i=0;i<6;++i)if(shapes[voicing].fret[i]>=0)c.midi[c.count++]=guitar[i]+shapes[voicing].fret[i];
+        }else {c.count=f->count;keyboard_voicing(root,f,inversion,c.midi);}
+    }
+    if(c.mode==QUIET){playing=false;stop_sound();return;}
+    play_command(c);
+}
+static void switch_page(int next){
+    playing=false;stop_sound();page=next;tap_count=tap_sum=0;rebuild=true;
+}
+static void compute_shapes(void){
+    shape_count=guitar_shapes(root,&chords[chord_type],inversion,shapes);
+    if(voicing>=shape_count)voicing=0;
+}
+static void on_click(lv_event_t *e){
+    int id=(intptr_t)lv_event_get_user_data(e);
+    if(id>=HOME_BASE){switch_page(id-HOME_BASE);return;}
+    if(id>=NOTE_BASE){selected_mask^=1u<<(id-NOTE_BASE);rebuild=true;return;}
+    if(id>=CIRCLE_BASE){circle=id-CIRCLE_BASE;rebuild=true;return;}
+    switch(id){
+    case EXIT_APP:done=1;return;
+    case BACK:switch_page(page==FINDER?CHORDS:HOME);return;
+    case FIND:selected_mask=0;switch_page(FINDER);return;
+    case CLEAR:selected_mask=0;break;
+    case VOLUME:volume = volume==5 ? 1 : volume+1;break;
+    case BPM_DOWN:if(bpm>20)--bpm;tap_count=tap_sum=0;break;
+    case BPM_UP:if(bpm<300)++bpm;tap_count=tap_sum=0;break;
+    case TAP:{
+        uint32_t now=monotonic_ms(),delta=now-tap_time;
+        if(tap_count&&delta>=200&&delta<=3000){
+            if(tap_count>=8){tap_sum=0;tap_count=1;}
+            tap_sum+=(int)delta;++tap_count;bpm=(60000*(tap_count-1)+tap_sum/2)/tap_sum;
+        }else{tap_count=1;tap_sum=0;}
+        tap_time=now;break;
+    }
+    case METER:beats=beats==12?1:beats+1;break;
+    case SUBDIVISION:sub=sub==4?1:sub+1;break;
+    case RAMP:ramp=ramp==0?2:ramp==2?5:0;break;
+    case PLAY_SOUND:playing=!playing;break;
+    case INSTRUMENT:instrument=(instrument+1)%3;selected_note=0;break;
+    case NOTE_DOWN:case NOTE_UP:{
+        int step=id==NOTE_UP?1:-1;
+        if(instrument==2)chromatic_note=24+wrap(chromatic_note-24+step,73);
+        else selected_note=wrap(selected_note+step,instrument==0?6:4);
+        break;
+    }
+    case CAL_DOWN:if(a4>415)--a4;break;
+    case CAL_UP:if(a4<466)++a4;break;
+    case TIMBRE:timbre=1-timbre;break;
+    case ROOT_DOWN:case ROOT_UP:root=wrap(root+(id==ROOT_UP?1:-1),12);inversion=voicing=0;break;
+    case TYPE_DOWN:case TYPE_UP:{
+        int step=id==TYPE_UP?1:-1;
+        if(page==SCALES)scale_type=wrap(scale_type+step,ARRAY_COUNT(scales));
+        else chord_type=wrap(chord_type+step,ARRAY_COUNT(chords));
+        inversion=voicing=0;break;
+    }
+    case VIEW:view=1-view;voicing=0;break;
+    case INVERSION:inversion=(inversion+1)%chords[chord_type].count;voicing=0;break;
+    case VOICING:if(shape_count)voicing=(voicing+1)%shape_count;break;
+    case DIRECTION:descending=1-descending;break;
+    default:return;
+    }
+    if(page==CHORDS&&view)compute_shapes();
+    audio_update();rebuild=true;
+}
+static void hdr(const char *title,bool audio){
+    button_at("Back",-53,-132,74,39,BACK,panel,14);
+    if(audio){char s[24];snprintf(s,sizeof s,"Vol %d",volume);button_at(s,52,-132,74,39,VOLUME,panel,14);}
+    header_label=label_at(screen,title,0,-96,24,mint);
+}
+static void adjust(const char *s,int y,int minus,int plus){
+    button_at("-", -114,y,40,40,minus,panel,20);
+    label_at(screen,s,0,y,20,white);
+    button_at("+",114,y,40,40,plus,panel,20);
+}
+static void audio_footer(void){
+    audio_label=label_at(screen,"",0,147,14,muted);
+    last_audio=-1;
+}
+static void show_keyboard(const int *notes,int n,unsigned mask,bool filter,bool reverse,int y){
+    int start=reverse?60:48,end=start+24;
+    if(n){start=(notes[0]/12)*12;end=start+24;if(notes[n-1]>=end)end+=12;}
+    if(reverse)end=start+12;
+    static const int is_black[]={0,1,0,1,0,0,1,0,1,0,1,0};
+    int whites=0;
+    for(int m=start;m<end;++m)if(!is_black[m%12])++whites;
+    int width=reverse?37:252/whites, left=(360-width*whites)/2, wi=0;
+    for(int pass=0;pass<2;++pass){
+        wi=0;
+        for(int m=start;m<end;++m){
+            bool black=is_black[m%12];int x=left+wi*width;
+            bool active=(mask&(1u<<(m%12)))!=0;
+            if(filter){active=false;for(int j=0;j<n;++j)if(notes[j]==m)active=true;}
+            if(!black){if(pass==0)rect(x,y,width-1,70,active?mint:0xe6edf2,reverse?NOTE_BASE+m%12:-1);++wi;}
+            else if(pass==1)rect(x-width/4,y,width/2,43,active?gold:0x101827,reverse?NOTE_BASE+m%12:-1);
+        }
+    }
+}
+static void guitar_grid(unsigned mask){
+    for(int i=0;i<6;++i){
+        int y=184+i*11;
+        rect(53,y,254,1,muted,-1);
+        for(int f=0;f<=5;++f){
+            int x=62+47*f;
+            if(mask&(1u<<wrap(guitar[i]+f,12)))dot_at(x,y,6,wrap(guitar[i]+f,12)==root?gold:mint);
+        }
+    }
+    for(int f=0;f<=5;++f)label_at(screen,f==0?"0":f==1?"1":f==2?"2":f==3?"3":f==4?"4":"5",-118+47*f,65,14,muted);
+}
+static void chord_grid(void){
+    if(!shape_count){label_at(screen,"No complete fingering",0,17,20,gold);return;}
+    const int *f=shapes[voicing].fret;
+    int base=99;
+    for(int i=0;i<6;++i)if(f[i]>0&&f[i]<base)base=f[i];
+    if(base==99||base<3)base=1;
+    char pos[20];snprintf(pos,sizeof pos,"%d fr",base);label_at(screen,pos,-105,27,14,muted);
+    for(int i=0;i<6;++i){
+        int x=115+26*i;
+        rect(x,191,1,60,muted,-1);
+        if(f[i]<=0)label_at(screen,f[i]==0?"O":"X",x-180,2,14,f[i]==0?mint:muted);
+        else dot_at(x,191+(f[i]-base)*14+7,7,mint);
+    }
+    for(int i=0;i<=4;++i)rect(115,191+14*i,131,i==0&&base==1?3:1,muted,-1);
+    for(int i=0;i<6;++i)if(f[i]>0)dot_at(115+26*i,191+(f[i]-base)*14+7,7,mint);
+}
+static void build_ui(void){
+    screen=lv_scr_act();lv_obj_clean(screen);lv_obj_clear_flag(screen,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(screen,lv_color_hex(bg),0);audio_label=NULL;
+    char s[128];
+    if(page==HOME){
+        label_at(screen,"Musician's Toolbox",0,-121,20,mint);
+        const char *names[]={"Metronome","Tuning whistle","Scales","Chord dictionary","Circle of fifths"};
+        for(int i=0;i<5;++i)button_at(names[i],0,-78+i*45,i==0||i==4?210:256,38,HOME_BASE+i+1,panel,20);
+        button_at("Exit",0,142,88,34,EXIT_APP,panel,14);
+    }else if(page==METRONOME){
+        hdr("Metronome",true);
+        snprintf(s,sizeof s,"%d BPM",bpm);adjust(s,-49,BPM_DOWN,BPM_UP);
+        button_at("Tap tempo",0,-3,158,36,TAP,panel,20);
+        snprintf(s,sizeof s,"%d beats",beats);button_at(s,-70,42,126,38,METER,panel,14);
+        snprintf(s,sizeof s,"Subdiv %d",sub);button_at(s,70,42,126,38,SUBDIVISION,panel,14);
+        snprintf(s,sizeof s,ramp?"Ramp +%d / 4 bars":"Ramp off",ramp);button_at(s,0,83,190,35,RAMP,panel,14);
+        button_at(playing?"Stop":"Start",0,121,125,37,PLAY_SOUND,mint,20);audio_footer();
+    }else if(page==WHISTLE){
+        hdr("Tuning whistle",true);
+        const char *presets[]={"Guitar","Violin","Chromatic"};
+        button_at(presets[instrument],0,-53,150,38,INSTRUMENT,panel,20);
+        int midi=instrument==0?guitar[selected_note]:instrument==1?violin[selected_note]:chromatic_note;
+        snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));adjust(s,-5,NOTE_DOWN,NOTE_UP);
+        snprintf(s,sizeof s,"A4 = %d Hz",a4);adjust(s,43,CAL_DOWN,CAL_UP);
+        button_at(timbre?"Reed":"Pure", -72,94,98,39,TIMBRE,panel,20);
+        button_at(playing?"Stop":"Sound",62,94,112,39,PLAY_SOUND,mint,20);audio_footer();
+    }else if(page==SCALES||page==CHORDS){
+        bool chord=page==CHORDS;const Formula *f=chord?&chords[chord_type]:&scales[scale_type];
+        hdr(chord?"Chord dictionary":"Scales",true);
+        snprintf(s,sizeof s,"%s",note_names[root]);adjust(s,-61,ROOT_DOWN,ROOT_UP);
+        button_at("<",-132,-20,35,32,TYPE_DOWN,panel,14);
+        button_at(f->name,0,-20,218,32,TYPE_UP,panel,14);
+        button_at(">",132,-20,35,32,TYPE_UP,panel,14);
+        /* Move diagram below selector row; actual diagram coordinates are absolute. */
+        if(chord&&view){compute_shapes();chord_grid();}
+        else if(!chord&&view){guitar_grid(notes_mask(root,f));}
+        else{
+            int notes[7];if(chord)keyboard_voicing(root,f,inversion,notes);
+            show_keyboard(chord?notes:NULL,chord?f->count:0,notes_mask(root,f),chord,false,180);
+        }
+        formula_notes(root,f,s,sizeof s);label_at(screen,s,0,81,14,white);
+        button_at(view?"Guitar":"Keys",-100,110,86,32,VIEW,panel,14);
+        if(chord){
+            snprintf(s,sizeof s,"Inv %d",inversion);button_at(s,0,110,83,32,INVERSION,panel,14);
+            button_at(playing?"Stop":"Sound",100,110,85,32,PLAY_SOUND,mint,14);
+            if(view){snprintf(s,sizeof s,"Shape %d/%d",shape_count?voicing+1:0,shape_count);button_at(s,-49,144,96,28,VOICING,panel,14);}
+            button_at("Find",view?53:0,144,70,28,FIND,panel,14);
+            audio_label=header_label;last_audio=-1;
+        }else{
+            button_at(descending?"Down":"Up",0,110,80,32,DIRECTION,panel,14);
+            button_at(playing?"Stop":"Drill",100,110,85,32,PLAY_SOUND,mint,14);
+            audio_footer();
+        }
+    }else if(page==FIFTHS){
+        button_at("Back",0,-144,90,28,BACK,panel,14);
+        static const int roots[]={0,7,2,9,4,11,6,1,8,3,10,5};
+        static const char *major[]={"C","G","D","A","E","B","F#","Db","Ab","Eb","Bb","F"};
+        static const char *minor[]={"Am","Em","Bm","F#m","C#m","G#m","D#m","Bbm","Fm","Cm","Gm","Dm"};
+        for(int i=0;i<12;++i){
+            double a=i*M_PI/6.;int x=(int)lround(111*sin(a)),y=4-(int)lround(111*cos(a));
+            snprintf(s,sizeof s,"%s\n%s",major[i],minor[i]);
+            button_at(s,x,y,54,42,CIRCLE_BASE+i,i==circle?mint:panel,14);
+        }
+        label_at(screen,major[circle],0,-45,24,mint);
+        label_at(screen,minor[circle],0,-14,20,white);
+        int signatures=circle<=6?circle:12-circle;
+        snprintf(s,sizeof s,"%d %s",signatures,circle==0?"accidentals":circle<=6?(signatures==1?"sharp":"sharps"):(signatures==1?"flat":"flats"));label_at(screen,s,0,15,14,muted);
+        int r=roots[circle];(void)r;snprintf(s,sizeof s,"IV %s   V %s",circle==7?"Gb":major[(circle+11)%12],circle==6?"C#":major[(circle+1)%12]);label_at(screen,s,0,41,14,gold);
+    }else if(page==FINDER){
+        hdr("Find chord",false);
+        label_at(screen,"Tap the notes of a chord",0,-53,14,muted);
+        show_keyboard(NULL,0,selected_mask,false,true,144);
+        int roots[24],types[24];unsigned found=reverse_chords(selected_mask,roots,types);
+        if(found){char result[90]="";for(unsigned i=0;i<found&&i<3;++i){
+            char line[32];snprintf(line,sizeof line,"%s%s %s",i?" / ":"",note_names[roots[i]],chords[types[i]].name);
+            strncat(result,line,sizeof result-strlen(result)-1);
+        }lv_obj_t *l=label_at(screen,result,0,72,14,mint);lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);}
+        else label_at(screen,selected_mask?"No exact match":"Choose notes",0,70,20,white);
+        button_at("Clear",0,117,100,39,CLEAR,panel,20);
+    }
+    rebuild=false;
+}
+int main(void){
+    signal(SIGTERM,quit);
+    signal(SIGINT,quit);
+    const char *touch_path=NULL;
+    int result = -1;
+    struct fb_var_screeninfo original;
+    int framebuffer = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    if (framebuffer < 0) {
+        perror("open /dev/fb0");
+        return -1;
+    }
+    if (ioctl(framebuffer, FBIOGET_VSCREENINFO, &original) < 0) {
+        perror("FBIOGET_VSCREENINFO");
+        close(framebuffer);
+        return -1;
+    }
+    if (original.xres != SCREEN_SIZE || original.yres != SCREEN_SIZE ||
+        original.bits_per_pixel != 32 || original.yres_virtual < 2 * SCREEN_SIZE) {
+        fprintf(stderr, "Expected a 360x360 32-bit framebuffer with two pages\n");
+        close(framebuffer);
+        return -1;
+    }
+    if (!open_touch(touch_path)) {
+        fprintf(stderr, "Cannot open touch device: %s\n", touch_path ? touch_path : TOUCH_NAME);
+        close(framebuffer);
+        return -1;
+    }
+
+    lv_init();
+    fbdev_init();
+    if (!fbdev_is_ready()) {
+        fprintf(stderr, "Framebuffer page flipping is unavailable\n");
+        goto cleanup;
+    }
+
+    lv_disp_draw_buf_t buffer;
+    lv_disp_draw_buf_init(&buffer, pixels, NULL, SCREEN_SIZE * SCREEN_SIZE);
+    lv_disp_drv_t display;
+    lv_disp_drv_init(&display);
+    display.draw_buf = &buffer;
+    display.flush_cb = fbdev_flush;
+    display.hor_res = SCREEN_SIZE;
+    display.ver_res = SCREEN_SIZE;
+    display.rotated = LV_DISP_ROT_180;
+    display.sw_rotate = 1;
+    if (!lv_disp_drv_register(&display))
+        goto cleanup;
+
+    lv_indev_drv_t touch;
+    lv_indev_drv_init(&touch);
+    touch.type = LV_INDEV_TYPE_POINTER;
+    touch.read_cb = read_touch;
+    lv_indev_t *input=lv_indev_drv_register(&touch);
+    if(!input)goto cleanup;
+    lv_timer_set_period(input->driver->read_timer,10);
+    reference_init();build_ui();
+    uint32_t previous=monotonic_ms();
+    while(!done&&fbdev_is_ready()){
+        uint32_t now=monotonic_ms();
+        lv_tick_inc(now-previous);previous=now;
+        if(rebuild)build_ui();
+        int current=atomic_load(&audio_status);
+        if(audio_label&&current!=last_audio){
+            last_audio=current;
+            lv_label_set_text(audio_label,current==AUDIO_ERROR?"Audio error - retry":current==AUDIO_STARTING?"Opening audio...":page==CHORDS?"Chord dictionary":"");
+        }
+        lv_timer_handler();usleep(5000);
+    }
+    result=0;
+cleanup:
+    stop_sound();evdev_close();fbdev_exit();
+    ioctl(framebuffer,FBIOPAN_DISPLAY,&original);close(framebuffer);return result;
+}

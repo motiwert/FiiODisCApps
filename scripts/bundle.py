@@ -1,4 +1,4 @@
-"""Build a single TF card ZIP from the five published app packages."""
+"""Build a single TF card ZIP from the six published app packages."""
 from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from hashlib import sha256
@@ -10,6 +10,7 @@ packages = {
     "plasma": "Plasma-Plus-TF.zip",
     "files": "Files-TF.zip",
     "theremin": "Theremin-TF.zip",
+    "toolbox": "Toolbox-TF.zip",
 }
 dest = root / "downloads"
 dest.mkdir(exist_ok=True)

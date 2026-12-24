@@ -98,6 +98,11 @@ static int write_frames(audio_out *output, const int32_t *samples, unsigned int 
 }
 
 #include "shift.h"
+#include "key_detect.h"
+static KeyDetector key_detector={.result=KEY_UNKNOWN,.candidate=KEY_UNKNOWN};
+static atomic_int detected_key = KEY_UNKNOWN;
+int music_get_key(void){return atomic_load(&detected_key);}
+void music_clear_key(void){atomic_store(&detected_key, KEY_UNKNOWN);}
 static atomic_int semitones;
 static atomic_int tempo=100;
 void set_speed(int percent){
@@ -160,6 +165,8 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
         const int frame_bytes = PCM_CHANNELS * sizeof(samples[0]);
         if (bytes <= 0 || bytes > (int)sizeof(samples) || bytes % frame_bytes != 0)
             return MUSIC_DECODE_ERROR;
+        key_feed(&key_detector, samples, bytes / frame_bytes);
+        atomic_store(&detected_key, key_detector.result);
         if (feed(output, samples, bytes / frame_bytes) != 0)
             return MUSIC_OUTPUT_ERROR;
         if (!wrote_audio)
@@ -180,6 +187,7 @@ static music_status play_track(const decoder_api *decoder, music_request *reques
     if (rate <= 0 || (channels != 1 && channels != 2))
         return MUSIC_DECODE_ERROR;
 
+    key_init(&key_detector, rate);
     int handle = decoder->open(request->path, NULL, NULL, 0);
     if (handle < 0)
         return MUSIC_DECODE_ERROR;
@@ -225,6 +233,7 @@ static void *play_worker(void *argument)
 int music_play(disc_hw_audio *audio, const char *path)
 {
     music_stop();
+    music_clear_key();
     music_request *request = malloc(sizeof(*request) + strlen(path) + 1);
     if (!request)
         return -ENOMEM;

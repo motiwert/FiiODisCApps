@@ -18,7 +18,12 @@ Bluetooth routing was tested with simulated audio devices. Pairing and playback 
 2. Adjust **Pitch** by up to six semitones in either direction. For A minor to B minor use **+2**.
 3. Set **Speed** between 50% and 150% in 5% increments. Try **75%** to practice a difficult passage.
 4. Hold a plus or minus button to repeat. Tap the value to reset that row.
+5. The key row estimates the original key during playback and displays the current key after transposition. For example, `Am > Bm` at +2.
 
+
+## Key detection
+
+The built-in lightweight chroma/profile estimator uses original decoded PCM, before pitch and speed processing. It runs progressively over approximately the first minute of non-silent audio; typically several seconds are needed before showing a stable result. It finds major/minor keys, not individual chords or modulations. It may be uncertain or wrong for short tracks, unusual tuning, sparse harmony, percussion or songs changing key. No tags or files are modified. It is not the libKeyFinder implementation.
 
 ## Credits
 

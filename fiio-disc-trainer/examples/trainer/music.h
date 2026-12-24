@@ -19,5 +19,8 @@ int music_play(disc_hw_audio *audio, const char *path);
 void music_stop(void);
 void music_set_attenuation(unsigned int value);
 music_status music_get_status(void);
+/* 0..11 major, 12..23 minor, -1 unknown. */
+int music_get_key(void);
+void music_clear_key(void);
 
 #endif

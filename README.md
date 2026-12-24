@@ -1,15 +1,16 @@
 # FiiO DISC Apps
 
-Five community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show, organize your TF card or record a voice memo through a Bluetooth headset.
+Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show, organize your TF card record a voice memo through a Bluetooth headset, or use offline musician's tools.
 
-**[Download all five apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
+**[Download all six apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
 
 | App | What it does | Install package | Code |
 | --- | --- | --- | --- |
 | [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
-| [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
+| [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently; estimate original and transposed keys | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
+| [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, tuning whistle, scales, guitar/keyboard chords and circle of fifths | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
 | [Recorder](fiio-disc-recorder/) | Record, replay and delete Bluetooth voice memos | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
 
 ## Installation
@@ -40,6 +41,11 @@ To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch
 - Adjust pitch from −6 to +6 semitones and speed from 50% to 150% in 5% steps.
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
 - Large changes can introduce audible artifacts, especially on vocals and percussion.
+- Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.
+
+## Musician's Toolbox
+
+A metronome with tap tempo and gradual ramp, guitar/violin/chromatic reference tones, scales, keyboard and guitar chord dictionary, reverse chord lookup and interactive circle of fifths. Wired headphones only in this version. See the [Toolbox guide](fiio-disc-toolbox/).
 
 ## Plasma
 
@@ -88,12 +94,12 @@ Each of these three playback apps remembers its last connected device on a writa
 
 Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for installable ZIPs and `examples/<name>/` for C source, tests and third-party notices. The root [downloads](downloads/) folder contains the combined package. See [BUILDING.md](BUILDING.md) for the SDK revision and build scripts. The [test guide](BUILDING.md#test) covers the [shared tests](tests/), sanitizer checks and checks to run on the DISC.
 
-All five packages have been rebuilt and compared with their source builds. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
+The published packages are built from source; see BUILDING.md for verification. Toolbox and the updated Trainer have host tests, but need physical device testing. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
 
-These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/).
+These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) and [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/).
 
 ## License
 
 The [MIT License](LICENSE) covers the original code written for these apps. Keep the copyright and permission notices with copies or substantial portions of that code.
 
-Third-party software and fonts have separate terms. The Theremin, Trainer and Plasma ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.
+Third-party software and fonts have separate terms. The Theremin, Trainer, Plasma and Toolbox ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.
