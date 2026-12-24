@@ -27,7 +27,9 @@ On the player, tap **Save**, check the filename and pitch/tempo, then tap **Save
 
 The offline exporter uses Signalsmith Stretch instead of the lightweight real-time processing, followed by LAME MP3 encoding at 320 kbps (32/44.1/48 kHz; lower valid bitrates at lower sample rates). It preserves stereo and applies peak attenuation only if needed to avoid clipping. It supports standard MP3 sample rates (8–48 kHz); the original sample rate must be supported. It does not copy ID3 metadata or artwork. This is not Audacity's exact algorithm.
 
-Playback stops during export. Rendering and encoding progress appear on screen; **Cancel** discards unfinished output. Export uses a temporary floating-point PCM file of roughly 21 MB per minute of output at 44.1 kHz stereo, plus the resulting MP3. Allow enough free card space. Processing may take considerably longer than playback on the DISC; the new export path has host tests but still needs testing on hardware.
+Playback stops during export. Rendering and encoding progress appear on screen; **Cancel** discards unfinished output. Export uses a temporary floating-point PCM file of roughly 21 MB per minute of output at 44.1 kHz stereo, plus the resulting MP3. Allow enough free card space. Processing may take considerably longer than playback on the DISC; the export path now has both host tests and MIPS emulation tests using the V2.73 runtime, but still needs testing on hardware.
+
+If an older build reports **HQ engine unavailable**, replace the complete Trainer folder with the latest ZIP. The corrected build uses the NaN2008 ABI required by the firmware loader.
 
 ## Key detection
 

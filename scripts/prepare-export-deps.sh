@@ -43,7 +43,15 @@ libstdc++.so.6 usr/lib/libstdc++.so.6.0.24 ce068c71a20dc1b8026a951c2e7be210fe218
 libgcc_s.so.1 lib/libgcc_s.so.1 621cbfd53bd4349ab0ce2cd426f0db7c51f4db515e4bd37b7514f3894c39fa54
 RUNTIME
 export LD_LIBRARY_PATH="$toolchain/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-if [[ ! -f "$dest/libmp3lame.so.0" ]]; then
+# The SDK headers are for the same o32 hard-float ABI, but Debian ships
+# only the legacy NaN variant's list of unimplemented libc calls. NaN
+# encoding does not change these declarations. Supply the matching stub
+# list outside the SDK, so GCC can compile real IEEE-754-2008 objects.
+mkdir -p "$dest/nan2008-headers/gnu"
+cp "$sdk/toolchain/usr/mipsel-linux-gnu/include/gnu/stubs-o32_hard.h" "$dest/nan2008-headers/gnu/stubs-o32_hard_2008.h"
+# The firmware loader silently skips legacy-NaN DSOs. Invalidate older
+# cached LAME binaries rather than reusing them.
+if [[ ! -f "$dest/libmp3lame.so.0" ]] || ! readelf -h "$dest/libmp3lame.so.0" | grep -q 'nan2008'; then
     source="$PWD/fiio-disc-trainer/examples/trainer/vendor/lame-3.100-source.tar.gz"
     work=$(mktemp -d "$dest/lame.XXXXXXXX")
     trap 'rm -rf "$work"' EXIT
@@ -52,11 +60,12 @@ if [[ ! -f "$dest/libmp3lame.so.0" ]]; then
         cd "$work"
         CC="$sdk/toolchain/bin/mips-linux-gnu-gcc" AR="$sdk/toolchain/bin/mips-linux-gnu-ar" RANLIB="$sdk/toolchain/bin/mips-linux-gnu-ranlib" STRIP="$sdk/toolchain/bin/mips-linux-gnu-strip" \
         ./configure --host=mipsel-linux-gnu --disable-frontend --disable-decoder --disable-gtktest --disable-nasm --enable-shared --disable-static --with-pic CFLAGS='-O2 -fPIC' >"$work/configure.log" 2>&1 || { cat "$work/configure.log"; exit 1; }
-        make -j"${JOBS:-2}" -C libmp3lame >"$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
+        make -j"${JOBS:-2}" -C libmp3lame CFLAGS="-O2 -fPIC -mnan=2008 -isystem $dest/nan2008-headers" >"$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
         # The SDK wrapper isn't recognized as a conventional compiler by LAME's
         # old libtool. Its PIC objects are valid; link them explicitly.
-        "$sdk/toolchain/bin/mips-linux-gnu-gcc" -shared -Wl,-soname,libmp3lame.so.0 -Wl,--no-undefined \
-            -o "$dest/libmp3lame.so.0.tmp" libmp3lame/.libs/*.o -lm
+        "$sdk/toolchain/bin/mips-linux-gnu-gcc" -mnan=2008 -nostartfiles -nodefaultlibs -shared -Wl,-soname,libmp3lame.so.0 -Wl,--no-undefined \
+            -o "$dest/libmp3lame.so.0.tmp" libmp3lame/.libs/*.o -l:libm.so.6 -l:libc.so.6
+        readelf -h "$dest/libmp3lame.so.0.tmp" | grep -q 'nan2008'
         mv "$dest/libmp3lame.so.0.tmp" "$dest/libmp3lame.so.0"
     )
 fi

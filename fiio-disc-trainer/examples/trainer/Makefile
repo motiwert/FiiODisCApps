@@ -42,6 +42,7 @@ CXX_EXTRA := $(EXPORT_DEPS)/toolchain/usr
 CXX_LIB := $(EXPORT_DEPS)/runtime/libstdc++.so.6
 GCC_RUNTIME := $(EXPORT_DEPS)/runtime/libgcc_s.so.1
 CXX_FLAGS := -B$(CXX_EXTRA)/lib/gcc-cross/mipsel-linux-gnu/8/ -isystem $(CXX_EXTRA)/mipsel-linux-gnu/include/c++/8 -isystem $(CXX_EXTRA)/mipsel-linux-gnu/include/c++/8/mipsel-linux-gnu
+NAN2008_FLAGS := -mnan=2008 -isystem $(EXPORT_DEPS)/nan2008-headers
 LAME_LIB := $(EXPORT_DEPS)/libmp3lame.so.0
 HQ_LIB := build/libtrainerhq.so
 OBJECTS := build/export_path.o build/export_loader.o build/radio_ui.o build/hebrew_14.o build/hebrew_20.o build/main.o build/music.o build/audio_out.o build/fbdev.o build/evdev.o
@@ -70,13 +71,16 @@ $(TARGET): $(OBJECTS) $(LIBS) Makefile
 	$(CC) $(LDFLAGS) -Wl,-rpath,'$$ORIGIN' $(OBJECTS) $(LIBS) $(LDLIBS) -o $@
 
 $(HQ_LIB): build/export_hq.o build/export_path_pic.o $(CXX_LIB) $(GCC_RUNTIME) Makefile
-	$(CC) -shared -Wl,-soname,libtrainerhq.so -Wl,-rpath,'$$ORIGIN' -Wl,--no-undefined build/export_hq.o build/export_path_pic.o $(CXX_LIB) $(GCC_RUNTIME) -ldl -lm -pthread -o $@
+	# Use real NaN2008 objects; do not link legacy-NaN SDK crt objects.
+	# GCC's unwind tables are discoverable through PT_GNU_EH_FRAME.
+	$(CC) -mnan=2008 -nostartfiles -nodefaultlibs -shared -Wl,--eh-frame-hdr -Wl,-soname,libtrainerhq.so -Wl,-rpath,'$$ORIGIN' -Wl,--no-undefined build/export_hq.o build/export_path_pic.o $(CXX_LIB) $(GCC_RUNTIME) -l:libdl.so.2 -l:libm.so.6 -l:libpthread.so.0 -l:libc.so.6 -o $@
+	readelf -h $@ | grep -q nan2008
 
 build/export_hq.o: export_hq.cpp $(CXX_LIB) | build
-	$(CC) $(CPPFLAGS) $(CXX_FLAGS) -std=c++11 -O2 -fPIC -fexceptions -pthread -MMD -MP -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CXX_FLAGS) $(NAN2008_FLAGS) -std=c++11 -O2 -fPIC -fexceptions -pthread -MMD -MP -c $< -o $@
 
 build/export_path_pic.o: export_path.c | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c $< -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(NAN2008_FLAGS) -fPIC -c $< -o $@
 
 build/%.o: %.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@

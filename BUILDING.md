@@ -28,7 +28,7 @@ VERIFY=1 ./scripts/build.sh
 
 Builds use fresh subdirectories under `dist/` and leave the SDK unchanged. Each ZIP in `dist/` contains a complete card-ready app. The build script never overwrites published packages. Verification checks package contents independently of ZIP timestamps.
 
-Trainer additionally prepares pinned Debian cross C++ compiler headers and LAME, plus the exact V2.73 runtime libraries for link compatibility; see `scripts/prepare-export-deps.sh`. The runtime libraries are not bundled. Set `DISC_ROOTFS` to an extracted V2.73 root filesystem to use its libraries rather than downloading them. The dependency cache defaults to `dist/export-deps`; override with `EXPORT_DEPS`.
+Trainer additionally prepares pinned Debian cross C++ compiler headers and LAME, plus the exact V2.73 runtime libraries for link compatibility; see `scripts/prepare-export-deps.sh`. The runtime libraries are not bundled. Both optional shared libraries are compiled with `-mnan=2008` (the V2.73 loader rejects legacy-NaN DSOs); the existing playback executable retains the SDK ABI. Set `DISC_ROOTFS` to an extracted V2.73 root filesystem to use its libraries rather than downloading them. The dependency cache defaults to `dist/export-deps`; override with `EXPORT_DEPS`.
 
 For byte-for-byte verification, use the pinned toolchain with the SDK checkout at `/tmp/sdk` and set `SDK_ROOT=/tmp/sdk`. The linker embeds the absolute path to `crt1.o` in the executable, so the same SDK at another location can produce a different build ID.
 
@@ -59,6 +59,18 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
 The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All six UIs run on simulated 360 × 360 displays.
+
+### Test the export with the firmware loader under QEMU
+
+With an extracted V2.73 root filesystem and `qemu-mipsel` (or a static binary), run:
+
+```bash
+export DISC_ROOTFS=/path/to/extracted-disc-v273
+./scripts/build.sh trainer
+./scripts/test-mips-export.sh dist/Trainer-Plus-TF.zip
+```
+
+Set `QEMU_MIPSEL` to an alternative QEMU executable if needed. This test validates the NaN2008 ELF attributes, loads both packaged DSOs from the app's RUNPATH using the firmware's own dynamic loader, and runs the MP3 export tests on MIPS without a device decoder or DAC. If FFmpeg is installed it checks decoded duration and channel frequencies too.
 
 ### Check on the DISC
 
