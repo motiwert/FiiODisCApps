@@ -4,10 +4,21 @@
 #undef main
 #include <assert.h>
 bool lv_freetype_init(uint16_t a,uint16_t b,uint32_t c){(void)a;(void)b;(void)c;return true;}
-int disc_hw_audio_open(disc_hw_audio **a,unsigned int rate){(void)rate;*a=(void*)1;return 0;}
+static atomic_bool wireless;
+static atomic_int dac_opens,remote_opens;
+int disc_hw_audio_open(disc_hw_audio **a,unsigned int rate){(void)rate;assert(!atomic_load(&wireless));++dac_opens;*a=(void*)1;return 0;}
 int disc_hw_audio_set_attenuation(disc_hw_audio *a,unsigned int l,unsigned int r){(void)a;(void)l;(void)r;return 0;}
 void disc_hw_audio_close(disc_hw_audio *a){(void)a;}
-audio_out *audio_out_open(unsigned int r,bool b){(void)r;(void)b;return (void*)1;}
+audio_out *audio_out_open(unsigned int r,bool b){(void)r;assert(b==atomic_load(&wireless));if(b)++remote_opens;return (void*)1;}
+bool audio_out_bluetooth_active(void){return atomic_load(&wireless);}
+void audio_out_bt_level(unsigned l){assert(l<=10);}
+unsigned int audio_out_route_version(void){return 0;}
+bool radio_restore(int *level){(void)level;return false;}
+void radio_ui_open(lv_obj_t *p,const lv_font_t *f,bool bt){(void)p;(void)f;assert(bt);atomic_store(&wireless,true);rebuild=true;}
+void radio_ui_suspend(void){atomic_store(&wireless,false);}
+bool radio_ui_running(void){return false;}
+void radio_ui_poll(void){}
+void radio_ui_close(void){radio_ui_suspend();}
 int audio_out_write(audio_out *a,const int32_t *p,unsigned int n){(void)a;(void)p;(void)n;usleep(1000);return 0;}
 void audio_out_close(audio_out *a){(void)a;}
 static int pressed,px,py;
@@ -31,17 +42,17 @@ static void snap(const char *name){
     fclose(f);
 }
 int main(void){
-    reference_init();lv_init();
+    mic_init(&mic);reference_init();lv_init();
     lv_disp_draw_buf_t buf;lv_disp_draw_buf_init(&buf,pixels,NULL,360*360);
     lv_disp_drv_t d;lv_disp_drv_init(&d);d.draw_buf=&buf;d.hor_res=d.ver_res=360;d.flush_cb=flush;d.full_refresh=1;
     lv_disp_t *display=lv_disp_drv_register(&d);assert(display);
     lv_indev_drv_t driver;lv_indev_drv_init(&driver);driver.read_cb=input;driver.type=LV_INDEV_TYPE_POINTER;
     lv_indev_t *indev=lv_indev_drv_register(&driver);assert(indev);
     build_ui();step(0,0,0);snap("toolbox-home.ppm");
-    tap(180,102);assert(page==METRONOME);tap(294,131);assert(bpm==101);tap(180,301);assert(playing);
+    tap(180,92);assert(page==METRONOME);tap(294,131);assert(bpm==101);tap(180,301);assert(playing);
     tap(180,301);assert(!playing);snap("toolbox-metronome.ppm");
     tap(127,48);assert(page==HOME);
-    tap(180,147);assert(page==WHISTLE);tap(180,125);assert(instrument==1);
+    tap(180,131);assert(page==WHISTLE);tap(180,125);assert(instrument==1);
     tap(233,175);assert(selected_note==1);
     tap(127,218);assert(selected_note==2);
     tap(233,218);assert(selected_note==3);
@@ -55,15 +66,33 @@ int main(void){
     snap("toolbox-guitar-tuning.ppm");tap(129,314);assert(page==WHISTLE_SETTINGS);
     tap(294,156);assert(a4==441);tap(127,48);assert(page==WHISTLE);
     tap(127,48);
-    tap(180,192);assert(page==SCALES);tap(280,241); /* outside controls; no change */
+    tap(180,170);assert(page==SCALES);tap(280,241); /* outside controls; no change */
     snap("toolbox-scale.ppm");tap(127,48);
-    tap(180,237);assert(page==CHORDS);tap(294,119);assert(root==1);
+    tap(180,209);assert(page==CHORDS);tap(294,119);assert(root==1);
     snap("toolbox-keys.ppm");tap(80,290);assert(view==1&&shape_count>0);
     snap("toolbox-guitar.ppm");tap(233,324);assert(page==FINDER);
     tap(69,200);assert(selected_mask&1);snap("toolbox-finder.ppm");
     tap(127,48);assert(page==CHORDS);tap(127,48);assert(page==HOME);
-    tap(180,282);assert(page==FIFTHS);tap(235,88);assert(circle==1);
+    tap(180,248);assert(page==FIFTHS);tap(235,88);assert(circle==1);
     snap("toolbox-fifths.ppm");tap(180,38);assert(page==HOME);
+    /* Select BT playback and verify the audio worker opens a remote stream
+       without opening/attenuating the wired DAC. */
+    tap(115,289);assert(audio_out_bluetooth_active());
+    tap(180,92);assert(page==METRONOME);int wired=dac_opens;
+    tap(259,48);assert(bt_volume==3&&volume==2);
+    tap(180,301);for(int i=0;i<100&&!remote_opens;++i)usleep(1000);
+    assert(remote_opens&&dac_opens==wired);
+    tap(127,48);assert(page==HOME&&!playing);
+    /* Tuner releases A2DP before showing the microphone screen. */
+    tap(245,289);assert(page==TUNER&&!audio_out_bluetooth_active());
+    snap("toolbox-bt-tuner.ppm");
+    tap(177,48);assert(a4==440);
+    mic.state=MIC_LISTENING;mic.rate=8000;mic.pitch=(TunerPitch){.hz=440,.confidence=.98,.rms=1000};rebuild=true;step(0,0,0);
+    assert(!strcmp(lv_label_get_text(tune_note),"A4"));snap("toolbox-tuner-live.ppm");
+    tap(180,126);assert(mic_mode==1);tap(180,126);assert(mic_mode==2);
+    mic.pitch.hz=443;refresh_tuner();assert(strstr(lv_label_get_text(tune_status),"Sharp"));
+    step(0,0,0);snap("toolbox-tuner-sharp.ppm");tap(133,323);assert(mic.state==MIC_READY);
+    tap(127,48);assert(page==HOME&&mic.state==MIC_OFF);
     stop_sound();lv_indev_delete(indev);lv_disp_remove(display);lv_mem_free(d.draw_ctx);
     puts("Toolbox touch navigation, controls and keyboard selection passed");
 }

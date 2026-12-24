@@ -62,8 +62,22 @@ echo "Testing Toolbox and Trainer key detection"
 dir=fiio-disc-toolbox/examples/toolbox
 gcc "${common[@]}" "$dir/test_toolbox.c" -lm -o "$work/toolbox-theory"
 "$work/toolbox-theory"
-gcc "${common[@]}" "${flags[@]}" "$dir/test_ui.c" "$work/host.a" -lm -o "$work/toolbox-ui"
+gcc "${common[@]}" "$dir/test_tuner.c" -lm -o "$work/toolbox-tuner"
+"$work/toolbox-tuner"
+for t in test_bt test_prefs; do
+    gcc "${common[@]}" -I"$dir" "tests/$t.c" "$work/host.a" -ldl -lm -o "$work/toolbox-$t"
+    "$work/toolbox-$t"
+done
+gcc "${common[@]}" "${flags[@]}" "$dir/test_ui.c" "$dir/mic_session.c" "$work/host.a" -lm -o "$work/toolbox-ui"
 (cd "$work" && ./toolbox-ui)
+mkdir -p "$work/mic-test"
+cp "$dir/test_mic_helper.sh" "$work/mic-test/headset.sh"
+gcc -O2 "$dir/test_mic_pcm.c" -lm -o "$work/mic-test/bluealsa-cli"
+gcc "${common[@]}" -D_GNU_SOURCE -DMIC_PCM_TOOL=\"$work/mic-test/bluealsa-cli\" "$dir/test_mic_session.c" "$dir/mic_session.c" -lm -o "$work/mic-test/session"
+"$work/mic-test/session"
+sh -n "$dir/headset.sh"
+script="$PWD/$dir"
+(cd "$work/mic-test" && sh "$script/test_headset.sh" "$script/headset.sh")
 gcc "${common[@]}" fiio-disc-trainer/examples/trainer/test_key.c -lm -o "$work/key-test"
 "$work/key-test"
 

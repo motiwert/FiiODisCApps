@@ -1,7 +1,7 @@
 # Musician's Toolbox for SNOWSKY DISC
 
 A compact, offline toolkit for practising an instrument on the round DISC display.
-No microphone, internet connection or changes to stock firmware are required.
+No internet connection or changes to stock firmware are required. The optional live BT tuner needs a compatible Bluetooth headset microphone.
 
 [Download the TF card ZIP](downloads/Toolbox-TF.zip) · [Build and testing guide](../BUILDING.md)
 
@@ -35,15 +35,32 @@ or the DISC's long-press exit. The stock player is not modified.
 
 Volume uses the same 0–10 hardware attenuation range as Trainer, with
 explicit −/+ controls. Maximum level is raised; start low.
-Stop sound before removing headphones. Toolbox currently uses the wired DAC;
-Bluetooth is not supported in this version. Guitar voicings are generated
+Stop sound before removing headphones. Guitar voicings are generated
 from note membership, bass inversion, fret span and a simple fingering/barre
 heuristic; unusual grips may be harder than familiar textbook shapes.
 No audio files are created or changed.
+
+## Bluetooth audio
+
+1. Put the receiver in pairing mode and start at low volume.
+2. Tap **Bluetooth** on the Toolbox home screen, select the speaker or headphones, wait for Connected, then tap Back.
+3. Start the metronome, tuning whistle, scale drill or chord preview. The volume control shows **BT** and uses a separate 0–10 wireless level. The last successful playback connection is remembered on the card; reopen Bluetooth to reconnect.
+4. Disconnect or switch Bluetooth off before using wired output. A failed wireless stream does not automatically switch to the jack.
+
+A2DP output has transport latency; wired audio is preferable for low-latency metronome practice.
+
+## BT tuner (headset microphone)
+
+1. Tap **BT tuner**. Toolbox stops any reference playback and releases the A2DP service.
+2. Tap **Find headset** and select a compatible headset in pairing mode. It must expose a mono S16_LE HFP/HSP microphone at 8 or 16 kHz. A2DP-only speakers will not work.
+3. Play one sustained note close to the headset mic. The display shows the note, measured frequency, signed cents and a visual flat/center/sharp meter. Within ±5 cents it shows **In tune**.
+4. Tap the mode button to cycle **Chromatic**, **Guitar**, and **Violin**. Guitar and violin modes target the nearest standard open string; chromatic mode targets the nearest semitone. Set A4 (415–466 Hz) with the top controls.
+5. **Pause** stops microphone capture; **Listen** resumes. **Headsets** returns to device search. **Back** closes the mic and releases Bluetooth. Open **Bluetooth** again if you want to return to A2DP playback.
+
+Pitch detection uses a locally computed YIN difference function with fractional-period refinement; the test range is approximately A1–E6 (55–1319 Hz) at 8 and 16 kHz. It is a monophonic tuner, not a chord detector. Headset noise suppression and restricted call-audio bandwidth may affect accuracy, especially for quiet, very low or very high notes. No microphone audio is saved, played back or transmitted elsewhere. The microphone mode and A2DP mode are deliberately not used simultaneously.
 
 ## Source
 
 See [source and tests](examples/toolbox/) and [BUILDING.md](../BUILDING.md).
 The app uses the same SDK framebuffer, touchscreen and DAC interfaces as
-the other DISC apps. On-device behavior, latency and sound levels require
-physical hardware testing.
+the other DISC apps. The simulated Bluetooth/audio tests, touchscreen tests and MIPS pitch detector tests pass. Actual Bluetooth pairing, microphone capture, headset-specific accuracy and latency require physical hardware testing.

@@ -1,4 +1,6 @@
 #include "audio_out.h"
+#include "radio_ui.h"
+#include "mic_session.h"
 #include "disc_hw.h"
 #include "lvgl/lvgl.h"
 #include "fbdev.h"
@@ -78,8 +80,9 @@ static void *audio_loop(void *unused){
     (void)unused;
     disc_hw_audio *dac=NULL;
     audio_out *out=NULL;
-    if(disc_hw_audio_open(&dac,RATE)||disc_hw_audio_set_attenuation(dac,100,100))goto failure;
-    out=audio_out_open(RATE,false);if(!out)goto failure;
+    bool wireless=audio_out_bluetooth_active();
+    if(!wireless&&(disc_hw_audio_open(&dac,RATE)||disc_hw_audio_set_attenuation(dac,100,100)))goto failure;
+    out=audio_out_open(RATE,wireless);if(!out)goto failure;
     Voice v={0};
     int32_t samples[BLOCK*2];
     atomic_store(&audio_status,AUDIO_READY);
@@ -88,7 +91,8 @@ static void *audio_loop(void *unused){
         pthread_mutex_lock(&command_lock);Command c=command;pthread_mutex_unlock(&command_lock);
         if(c.volume!=previous_volume){
             unsigned level=reference_attenuation(c.volume);
-            if(disc_hw_audio_set_attenuation(dac,level,level))goto failure;
+            if(dac&&disc_hw_audio_set_attenuation(dac,level,level))goto failure;
+            if(wireless)audio_out_bt_level((unsigned)c.volume);
             previous_volume=c.volume;
         }
         render_reference(&v,&c,samples);
@@ -116,15 +120,19 @@ static void play_command(Command c){
         if(!worker_started)atomic_store(&audio_status,AUDIO_ERROR);
     }
 }
-enum { HOME, METRONOME, WHISTLE, SCALES, CHORDS, FIFTHS, FINDER, WHISTLE_SETTINGS };
+enum { HOME, METRONOME, WHISTLE, SCALES, CHORDS, FIFTHS, FINDER, WHISTLE_SETTINGS, TUNER };
 enum { BACK=1, EXIT_APP, VOLUME_DOWN, VOLUME_UP, BPM_DOWN, BPM_UP, TAP, METER, SUBDIVISION, RAMP,
        PLAY_SOUND, INSTRUMENT, NOTE_DOWN, NOTE_UP, CAL_DOWN, CAL_UP,TIMBRE,
        ROOT_DOWN,ROOT_UP,TYPE_DOWN,TYPE_UP,VIEW,INVERSION,VOICING,DIRECTION,
-       FIND, CLEAR, WHISTLE_OPTIONS, OCT_DOWN, OCT_UP, PRESET_BASE=70, STRING_BASE=80, CHROMATIC_BASE=90, CIRCLE_BASE=110, NOTE_BASE=200, HOME_BASE=300 };
+       FIND, CLEAR, WHISTLE_OPTIONS, OCT_DOWN, OCT_UP, BT_OUTPUT, MIC_SCAN, MIC_PAUSE_RESUME, MIC_PREV, MIC_NEXT, MIC_MODE, PRESET_BASE=70, STRING_BASE=80, CHROMATIC_BASE=90, CIRCLE_BASE=110, NOTE_BASE=200, HOME_BASE=300, MIC_DEVICE_BASE=400 };
 static const unsigned bg=0x0d1727, panel=0x20344b, mint=0x79ebd0, gold=0xffc27c, white=0xf0f6ff, muted=0xa1b9ce;
-static lv_obj_t *screen,*audio_label,*header_label;
+static lv_obj_t *screen,*toolbox_screen,*audio_label,*header_label,*tune_note,*tune_hz,*tune_cents,*tune_pointer,*tune_status;
 static bool rebuild;
-static int page=HOME,volume=2,bpm=100,beats=4,sub=1,ramp=0;
+static int page=HOME,volume=2,bt_volume=2,bpm=100,beats=4,sub=1,ramp=0;
+static MicSession mic={.radio={0,-1},.voice={0,-1}};
+static unsigned mic_page,mic_mode,shown_mic_revision,shown_measurement;
+static bool waiting_for_radio;
+static int *active_volume(void){return audio_out_bluetooth_active()?&bt_volume:&volume;}
 static uint32_t tap_time;
 static int tap_count,tap_sum;
 static int instrument=0,selected_note=0,chromatic_note=69,a4=440,timbre=0;
@@ -165,7 +173,7 @@ static void dot_at(int x,int y,int radius,unsigned color){
 }
 static void audio_update(void){
     if(!playing){stop_sound();return;}
-    Command c={.mode=QUIET,.a4=a4,.volume=volume,.timbre=timbre};
+    Command c={.mode=QUIET,.a4=a4,.volume=*active_volume(),.timbre=timbre};
     if(page==METRONOME){c.mode=METRO;c.bpm=bpm;c.beats=beats;c.sub=sub;c.ramp=ramp;}
     else if(page==WHISTLE||page==WHISTLE_SETTINGS){
         c.mode=TONE;c.count=1;
@@ -186,7 +194,14 @@ static void audio_update(void){
     play_command(c);
 }
 static void switch_page(int next){
-    playing=false;stop_sound();page=next;tap_count=tap_sum=0;rebuild=true;
+    playing=false;stop_sound();
+    if(page==TUNER&&next!=TUNER){mic_close(&mic);waiting_for_radio=false;}
+    if(next==TUNER&&page!=TUNER){
+        radio_ui_suspend();
+        waiting_for_radio=radio_ui_running();
+        mic_page=0;mic_mode=0;
+    }
+    page=next;tap_count=tap_sum=0;rebuild=true;
 }
 static void compute_shapes(void){
     shape_count=guitar_shapes(root,&chords[chord_type],inversion,shapes);
@@ -194,6 +209,7 @@ static void compute_shapes(void){
 }
 static void on_click(lv_event_t *e){
     int id=(intptr_t)lv_event_get_user_data(e);
+    if(id>=MIC_DEVICE_BASE){mic_choose(&mic,(unsigned)(id-MIC_DEVICE_BASE),monotonic_ms());rebuild=true;return;}
     if(id>=HOME_BASE){switch_page(id-HOME_BASE);return;}
     if(id>=NOTE_BASE){selected_mask^=1u<<(id-NOTE_BASE);rebuild=true;return;}
     if(id>=CIRCLE_BASE){circle=id-CIRCLE_BASE;rebuild=true;return;}
@@ -202,12 +218,25 @@ static void on_click(lv_event_t *e){
     if(id>=PRESET_BASE){instrument=id-PRESET_BASE;selected_note=0;audio_update();rebuild=true;return;}
     switch(id){
     case EXIT_APP:done=1;return;
+    case BT_OUTPUT:
+        playing=false;stop_sound();
+        radio_ui_open(toolbox_screen,&lv_font_montserrat_20,true);return;
+    case MIC_SCAN:
+        if(!radio_ui_running()){mic_page=0;mic_scan(&mic,monotonic_ms());}
+        rebuild=true;return;
+    case MIC_PAUSE_RESUME:
+        if(mic.state==MIC_LISTENING)mic_pause(&mic);
+        else if(mic.state==MIC_READY)mic_listen(&mic,monotonic_ms());
+        rebuild=true;return;
+    case MIC_PREV:if(mic_page)--mic_page;rebuild=true;return;
+    case MIC_NEXT:if((mic_page+1)*3<mic.total)++mic_page;rebuild=true;return;
+    case MIC_MODE:mic_mode=(mic_mode+1)%3;rebuild=true;return;
     case BACK:if(page==WHISTLE_SETTINGS){page=WHISTLE;rebuild=true;return;}switch_page(page==FINDER?CHORDS:HOME);return;
     case WHISTLE_OPTIONS:page=WHISTLE_SETTINGS;rebuild=true;return;
     case FIND:selected_mask=0;switch_page(FINDER);return;
     case CLEAR:selected_mask=0;break;
-    case VOLUME_DOWN:if(volume>0)--volume;break;
-    case VOLUME_UP:if(volume<10)++volume;break;
+    case VOLUME_DOWN:if(*active_volume()>0)--*active_volume();audio_out_bt_level((unsigned)bt_volume);break;
+    case VOLUME_UP:if(*active_volume()<10)++*active_volume();audio_out_bt_level((unsigned)bt_volume);break;
     case OCT_DOWN:if(chromatic_note>=36)chromatic_note-=12;break;
     case OCT_UP:if(chromatic_note<96)chromatic_note+=12;break;
     case BPM_DOWN:if(bpm>20)--bpm;tap_count=tap_sum=0;break;
@@ -253,7 +282,7 @@ static void on_click(lv_event_t *e){
 static void hdr(const char *title,bool audio){
     button_at("Back",-53,-132,64,39,BACK,panel,14);
     if(audio){
-        char s[24];snprintf(s,sizeof s,"Vol %d",volume);
+        char s[24];snprintf(s,sizeof s,"%s %d",audio_out_bluetooth_active()?"BT":"Vol",*active_volume());
         button_at("-", -3,-132,30,34,VOLUME_DOWN,panel,20);
         label_at(screen,s,37,-132,14,white);
         button_at("+",79,-132,32,34,VOLUME_UP,panel,20);
@@ -315,15 +344,111 @@ static void chord_grid(void){
     for(int i=0;i<=4;++i)rect(115,191+14*i,131,i==0&&base==1?3:1,muted,-1);
     for(int i=0;i<6;++i)if(f[i]>0)dot_at(115+26*i,191+(f[i]-base)*14+7,7,mint);
 }
+static int nearest_string(float hz){
+    if(!mic_mode)return tuner_note(hz,a4);
+    const int *notes=mic_mode==1?guitar:violin;
+    int count=mic_mode==1?6:4,best=notes[0];
+    float err=fabsf(tuner_cents(hz,best,a4));
+    for(int i=1;i<count;++i){float next=fabsf(tuner_cents(hz,notes[i],a4));if(next<err){err=next;best=notes[i];}}
+    return best;
+}
+static void refresh_tuner(void){
+    if(page!=TUNER||!tune_note||lv_scr_act()!=toolbox_screen)return;
+    char text[64];TunerPitch p=mic.pitch;
+    if(mic.state!=MIC_LISTENING||p.hz<=0){
+        lv_label_set_text(tune_note,"--");
+        lv_label_set_text(tune_hz,"-- Hz");
+        lv_label_set_text(tune_cents,"-- cents");
+        lv_obj_add_flag(tune_pointer,LV_OBJ_FLAG_HIDDEN);
+        lv_label_set_text(tune_status,mic.state==MIC_READY?"Microphone paused":p.rms<45?"Play one note":"No stable pitch");
+        return;
+    }
+    int midi=nearest_string(p.hz);
+    float cents=tuner_cents(p.hz,midi,a4);
+    bool tuned=fabsf(cents)<=5;
+    unsigned color=tuned?mint:gold;
+    snprintf(text,sizeof text,"%s%d",note_names[wrap(midi,12)],midi/12-1);
+    lv_label_set_text(tune_note,text);lv_obj_set_style_text_color(tune_note,lv_color_hex(color),0);
+    snprintf(text,sizeof text,"%.1f Hz",p.hz);lv_label_set_text(tune_hz,text);
+    snprintf(text,sizeof text,"%+.1f cents",cents);lv_label_set_text(tune_cents,text);
+    lv_obj_set_style_text_color(tune_cents,lv_color_hex(color),0);
+    float clamped=fmaxf(-50,fminf(50,cents));
+    lv_obj_set_pos(tune_pointer,180+(int)lroundf(clamped*2)-5,253);
+    lv_obj_set_style_bg_color(tune_pointer,lv_color_hex(color),0);
+    lv_obj_clear_flag(tune_pointer,LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(tune_status,tuned?"In tune":cents<0?"Flat - raise pitch":"Sharp - lower pitch");
+}
+static void build_tuner(void){
+    button_at("Back",-53,-132,64,39,BACK,panel,14);
+    button_at("-", -3,-132,30,34,CAL_DOWN,panel,20);
+    char s[48];snprintf(s,sizeof s,"A4 %d",a4);label_at(screen,s,37,-132,14,white);
+    button_at("+",79,-132,32,34,CAL_UP,panel,20);
+    label_at(screen,"BT tuner",0,-96,24,mint);
+    if(waiting_for_radio){
+        label_at(screen,"Switching Bluetooth mode",0,0,14,muted);
+        return;
+    }
+    if(mic.state==MIC_LISTENING||mic.state==MIC_READY){
+        const char *mode[]={"Chromatic","Guitar","Violin"};
+        snprintf(s,sizeof s,"%s  >",mode[mic_mode]);button_at(s,0,-54,160,34,MIC_MODE,panel,14);
+        tune_note=label_at(screen,"--",0,-11,24,mint);
+        tune_hz=label_at(screen,"-- Hz",0,22,20,white);
+        tune_cents=label_at(screen,"-- cents",0,48,14,muted);
+        rect(80,261,200,5,panel,-1);rect(175,256,10,15,mint,-1);
+        for(int x=80;x<=280;x+=50)rect(x-1,258,2,11,muted,-1);
+        tune_pointer=lv_obj_create(screen);lv_obj_remove_style_all(tune_pointer);
+        lv_obj_set_size(tune_pointer,10,21);lv_obj_set_style_radius(tune_pointer,4,0);
+        lv_obj_set_style_bg_opa(tune_pointer,LV_OPA_COVER,0);
+        lv_obj_clear_flag(tune_pointer,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+        label_at(screen,"-50", -100,96,14,muted);label_at(screen,"0",0,96,14,muted);label_at(screen,"+50",100,96,14,muted);
+        tune_status=label_at(screen,"Play one note",0,117,14,muted);
+        button_at(mic.state==MIC_LISTENING?"Pause":"Listen",-47,143,85,30,MIC_PAUSE_RESUME,mint,14);
+        button_at("Headsets",47,143,91,30,MIC_SCAN,panel,14);
+        refresh_tuner();return;
+    }
+    if(mic.state==MIC_DEVICES){
+        for(unsigned i=0;i<3&&mic_page*3+i<mic.total;++i){
+            unsigned n=mic_page*3+i;MicDevice *d=&mic.devices[n];
+            lv_obj_t *b=button_at(d->name,0,-45+45*(int)i,248,40,MIC_DEVICE_BASE+(int)n,d->known?panel:0x30465e,14);
+            lv_obj_t *l=lv_obj_get_child(b,0);
+            lv_obj_set_width(l,232);lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+        }
+        snprintf(s,sizeof s,"%u / %u",mic_page+1,(mic.total+2)/3);
+        button_at("<",-80,94,52,34,MIC_PREV,panel,20);label_at(screen,s,0,94,14,muted);
+        button_at(">",80,94,52,34,MIC_NEXT,panel,20);
+        button_at("Scan again",0,132,145,35,MIC_SCAN,mint,14);return;
+    }
+    if(mic.state==MIC_SCANNING||mic.state==MIC_CONNECTING){
+        lv_obj_t *l=label_at(screen,mic.message,0,-5,20,white);
+        lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+        label_at(screen,"Put headset in pairing mode",0,55,14,muted);return;
+    }
+    if(mic.state==MIC_ERROR){
+        lv_obj_t *l=label_at(screen,mic.message,0,-5,20,gold);
+        lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+    }else{
+        label_at(screen,"Headset microphone",0,-23,20,white);
+        label_at(screen,"Play one note near the mic",0,19,14,muted);
+        label_at(screen,"HFP / HSP - no recording",0,47,14,muted);
+    }
+    button_at(mic.state==MIC_ERROR?"Retry":"Find headset",0,104,190,43,MIC_SCAN,mint,20);
+}
 static void build_ui(void){
-    screen=lv_scr_act();lv_obj_clean(screen);lv_obj_clear_flag(screen,LV_OBJ_FLAG_SCROLLABLE);
+    screen=lv_scr_act();if(!toolbox_screen)toolbox_screen=screen;
+    if(screen!=toolbox_screen)return;
+    lv_obj_clean(screen);lv_obj_clear_flag(screen,LV_OBJ_FLAG_SCROLLABLE);
+    tune_note=tune_hz=tune_cents=tune_pointer=tune_status=NULL;
     lv_obj_set_style_bg_color(screen,lv_color_hex(bg),0);audio_label=NULL;
     char s[128];
     if(page==HOME){
-        label_at(screen,"Musician's Toolbox",0,-121,20,mint);
+        label_at(screen,"Musician's Toolbox",0,-132,20,mint);
         const char *names[]={"Metronome","Tuning whistle","Scales","Chord dictionary","Circle of fifths"};
-        for(int i=0;i<5;++i)button_at(names[i],0,-78+i*45,i==0||i==4?210:256,38,HOME_BASE+i+1,panel,20);
-        button_at("Exit",0,142,88,34,EXIT_APP,panel,14);
+        for(int i=0;i<5;++i)button_at(names[i],0,-88+i*39,i==0||i==4?218:248,36,HOME_BASE+i+1,panel,20);
+        button_at(audio_out_bluetooth_active()?"BT connected":"Bluetooth",-65,109,120,34,BT_OUTPUT,panel,14);
+        button_at("BT tuner",65,109,120,34,HOME_BASE+TUNER,mint,14);
+        button_at("Exit",0,149,80,30,EXIT_APP,panel,14);
+    }else if(page==TUNER){
+        build_tuner();
     }else if(page==METRONOME){
         hdr("Metronome",true);
         snprintf(s,sizeof s,"%d BPM",bpm);adjust(s,-49,BPM_DOWN,BPM_UP);
@@ -472,12 +597,22 @@ int main(void){
     lv_indev_t *input=lv_indev_drv_register(&touch);
     if(!input)goto cleanup;
     lv_timer_set_period(input->driver->read_timer,10);
-    reference_init();build_ui();
+    reference_init();mic_init(&mic);radio_restore(&bt_volume);build_ui();
+    unsigned route=audio_out_route_version();
     uint32_t previous=monotonic_ms();
     while(!done&&fbdev_is_ready()){
         uint32_t now=monotonic_ms();
         lv_tick_inc(now-previous);previous=now;
-        if(rebuild)build_ui();
+        radio_ui_poll();
+        unsigned new_route=audio_out_route_version();
+        if(new_route!=route){route=new_route;playing=false;stop_sound();rebuild=true;}
+        if(page==TUNER){
+            if(waiting_for_radio&&!radio_ui_running()){waiting_for_radio=false;rebuild=true;}
+            mic_poll(&mic,now);
+            if(mic.revision!=shown_mic_revision){shown_mic_revision=mic.revision;rebuild=true;}
+        }
+        if(rebuild&&lv_scr_act()==toolbox_screen)build_ui();
+        if(page==TUNER&&mic.measurement!=shown_measurement){shown_measurement=mic.measurement;refresh_tuner();}
         int current=atomic_load(&audio_status);
         if(audio_label&&current!=last_audio){
             last_audio=current;
@@ -487,6 +622,6 @@ int main(void){
     }
     result=0;
 cleanup:
-    stop_sound();evdev_close();fbdev_exit();
+    stop_sound();mic_close(&mic);radio_ui_close();evdev_close();fbdev_exit();
     ioctl(framebuffer,FBIOPAN_DISPLAY,&original);close(framebuffer);return result;
 }

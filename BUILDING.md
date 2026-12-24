@@ -50,10 +50,11 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Plasma | Stereo bass and treble peaks, touch attraction, decay, animation clock rollover and hiding controls |
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
 | Both players | Short tracks, invalid decoder results, output errors, stopping at end of track, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
-| Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in all three audio apps |
+| Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in the four Bluetooth playback apps |
 | Files | Copy, move, rename, interrupted reads, cancellation, folder boundaries, UTF-8 pagination, keyboard input, scrolling, delete confirmation, replaced items, nonempty folders, PNG, progressive JPEG, BMP, GIF, transparency, scaling and invalid images |
 | Recorder | Simulated Bluetooth discovery and pairing, HFP and HSP microphone filtering, touch controls, fragmented samples, WAV rate and pitch, headset replay and reconnection, confirmed deletion, older memo conversion, storage failures, disconnects and timeouts |
-| Toolbox | All 732 keyboard chord/inversion combinations, complete guitar shape pitch classes, exact reverse chord lookup, reference frequency, metronome sample clock, screen navigation and touch input |
+| Toolbox | All 732 keyboard chord/inversion combinations, complete guitar shape pitch classes, exact reverse chord lookup, reference frequency, metronome sample clock, BT/wired routing, screen navigation and touch input |
+| Toolbox BT tuner | 336 pitch/harmonic cases across 8/16 kHz, cents calibration, silence and noise, fragmented PCM, headset discovery, HFP/HSP filtering, select/listen/pause/resume, disconnect/timeouts and UI |
 | Trainer MP3 export | Output naming, duration, pitch and stereo, 320 kbps encoding, unsupported rates, cancellation, error handling and no overwrite |
 | Trainer key detection | All 24 isolated major/minor reference triads, silence and key transposition |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
@@ -87,7 +88,8 @@ Use a backed-up card and start at low volume. These checks require physical hard
 8. In Recorder, connect an HFP headset, speak for ten seconds and tap **Stop & save → Play**. Check voice pitch and duration. Choose **Delete → Keep** and **Record again**. Save a second memo and confirm its deletion. Verify that the first memo still plays at normal speed in the DISC file browser. Test headset disconnection and reconnection during review. If an old Recorder WAV is available, use **Old WAVs → Convert** and compare the copy with the original.
 
 9. In Toolbox, check reference pitches against an instrument, metronome timing, all five screens, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate. In Toolbox test each guitar/violin string, all chromatic selectors, octave and volume buttons.
-10. In Trainer, export a disposable +2/75% example. Confirm the file is named correctly and the original remains unchanged. Play the exported MP3 in the stock player; compare its duration and pitch. Test cancellation, insufficient space and duplicate export.
+10. In Toolbox, pair a Bluetooth headset, test each sound preview and separate wired/BT volumes. Open BT tuner, verify the previous output stops, select an HFP/HSP headset, tune an open guitar or violin string, pause/resume and disconnect the headset. Exit the tuner and reconnect via Bluetooth.
+11. In Trainer, export a disposable +2/75% example. Confirm the file is named correctly and the original remains unchanged. Play the exported MP3 in the stock player; compare its duration and pitch. Test cancellation, insufficient space and duplicate export.
 
 ## Update downloads
 

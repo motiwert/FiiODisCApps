@@ -10,7 +10,7 @@ Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play 
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently; estimate keys; export high-quality MP3 | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
-| [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, tuning whistle, scales, guitar/keyboard chords and circle of fifths | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
+| [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, reference pitches, scales, chords, circle of fifths, Bluetooth playback and headset tuner | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
 | [Recorder](fiio-disc-recorder/) | Record, replay and delete Bluetooth voice memos | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
 
 ## Installation
@@ -45,7 +45,7 @@ To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch
 
 ## Musician's Toolbox
 
-A metronome with tap tempo and gradual ramp, directly selectable guitar/violin notes and chromatic reference pitches, scales, keyboard and guitar chord dictionary, reverse chord lookup and interactive circle of fifths. Volume uses the DISC hardware attenuation range, from 0 to 10. Wired headphones only in this version. See the [Toolbox guide](fiio-disc-toolbox/).
+A metronome with tap tempo and gradual ramp, directly selectable guitar/violin notes and chromatic reference pitches, scales, keyboard and guitar chord dictionary, reverse chord lookup and interactive circle of fifths. Volume uses the DISC hardware attenuation range, from 0 to 10. Supports wired or Bluetooth A2DP output and a live **BT tuner** using an HFP/HSP headset microphone. See the [Toolbox guide](fiio-disc-toolbox/).
 
 ## Plasma
 
@@ -81,14 +81,14 @@ Recorder writes 48 kHz stereo WAV files to **Recordings** on the card. The mic s
 
 Trainer and Plasma play directly from your card. Tap **Open** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
 
-The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Plasma and Theremin can connect to headphones or speakers using A2DP with SBC.
+The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Plasma, Theremin and Toolbox can connect to headphones or speakers using A2DP with SBC.
 
 1. Lower the receiver volume and put the device in pairing mode.
-2. Tap the Bluetooth icon near **Exit**. Opening this screen stops audio.
+2. Tap the Bluetooth icon near **Exit** (or **Bluetooth** on the Toolbox home screen). Opening this screen stops audio.
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
-4. Check for the blue Bluetooth button before playing. Use wired headphones for lower latency on Theremin.
+4. Check for the Bluetooth indicator before playing. Use wired headphones for lower latency on Theremin and the Toolbox metronome.
 
-Each of these three playback apps remembers its last connected device on a writable card and tries to reconnect when launched. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver.
+These apps remember their last connected device on a writable card. Trainer, Plasma and Theremin try to reconnect when launched; Toolbox reconnects when you open Bluetooth. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. This stops playback and temporarily switches the radio; reopen Bluetooth after tuning to reconnect for music output.
 
 ## Development and support
 
