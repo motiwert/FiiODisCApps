@@ -47,7 +47,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Area | What the host tests check |
 | --- | --- |
 | Trainer | 273 pitch and tempo combinations, duration, stereo passthrough, control changes and restoring normal playback |
-| Plasma | Stereo bass and treble peaks, touch attraction, decay, animation clock rollover and hiding controls |
+| Visualizations (plasma) | Stereo bass/treble peaks, touch attraction, decay, animation rollover, hiding controls, four-mode switching without playback restart, FFT frequency and amplitude at six sample rates, spectrogram history, stereo scope and silence |
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
 | Both players | Short tracks, invalid decoder results, output errors, stopping at end of track, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
 | Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and damaged volume settings in the four Bluetooth playback apps |
@@ -73,12 +73,16 @@ export DISC_ROOTFS=/path/to/extracted-disc-v273
 
 Set `QEMU_MIPSEL` to an alternative QEMU executable if needed. This test validates the NaN2008 ELF attributes, loads both packaged DSOs from the app's RUNPATH using the firmware's own dynamic loader, and runs the MP3 export tests on MIPS without a device decoder or DAC. If FFmpeg is installed it checks decoded duration and channel frequencies too.
 
+### Test the visualization DSP with the firmware loader
+
+With the same SDK, V2.73 rootfs and MIPS emulator, run `./scripts/test-mips-visualizations.sh`. It checks the PCM ring and spectrum, spectrogram and oscilloscope calculation on MIPS; it does not measure hardware display frame rate.
+
 ### Check on the DISC
 
 Use a backed-up card and start at low volume. These checks require physical hardware.
 
 1. Launch and exit each app. Scroll past the last track, then tap a Hebrew filename and check that the highlighted track plays.
-2. Test Trainer at +2 semitones and 75%, reset both values and stop near the end of the track. Try Plasma with a loud and a quiet passage.
+2. Test Trainer at +2 semitones and 75%, reset both values and stop near the end of the track. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
 3. Pair a receiver, restart each audio app and check its saved volume. Turn the receiver off during playback. Check that the app remains responsive and that you can reconnect.
 4. In Theremin, slide on both axes, lift your finger and check for silence. Test wired and wireless output separately.
 5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.

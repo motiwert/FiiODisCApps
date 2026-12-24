@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "visual_capture.h"
 
 #ifndef FIIO_DECODER_PATH
 #define FIIO_DECODER_PATH "/usr/lib/libfiio_decoder.so"
@@ -115,6 +116,7 @@ static int write_frames(audio_out *output, const int32_t *samples, unsigned int 
         fprintf(stderr, "Write music PCM failed\n");
         return -1;
     }
+    if(frames) capture_feed(samples,frames);
     return 0;
 }
 
@@ -176,6 +178,7 @@ static music_status play_track(const decoder_api *decoder, music_request *reques
             output = open_output(rate,bluetooth);
         else
             fprintf(stderr, "Configure music output at %d Hz: %s\n", rate, strerror(-result));
+        if(output)capture_begin((unsigned)rate);
         final_status = output ? stream_track(decoder, handle, output) : MUSIC_OUTPUT_ERROR;
         audio_out_close(output);
     }
@@ -228,6 +231,7 @@ void music_stop(void)
         pthread_join(worker, NULL);
         worker_started = false;
     }
+    capture_begin(0);
     atomic_store(&status, MUSIC_STOPPED);
 }
 

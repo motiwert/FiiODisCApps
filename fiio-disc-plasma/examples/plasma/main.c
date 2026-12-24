@@ -87,7 +87,7 @@ static disc_hw_audio *dac;
 static lv_obj_t *track,*state,*play,*vol;
 static const char *error;
 static int bt_volume=4;
-enum { EXIT_APP, BT, PREV, NEXT, PLAY, QUIETER, LOUDER, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+enum { EXIT_APP, BT, PREV, NEXT, PLAY, QUIETER, LOUDER, MODE_PICK, MODE_PLASMA, MODE_SPECTROGRAM, MODE_SPECTRUM, MODE_SCOPE, MODE_BACK, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
 static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
@@ -95,7 +95,14 @@ static void enable(int id,bool active){
     else lv_obj_add_state(buttons[id],LV_STATE_DISABLED);
 }
 #include "plasma.h"
+#include "visualizer.h"
 static Globe globe;
+static Visualizer visualizer;
+static VisSnapshot snapshot;
+static enum VisualMode visual_mode=PLASMA_MODE;
+static lv_obj_t *mode_screen,*mode_button,*mode_title,*mode_hint;
+static bool visual_redraw=true;
+static music_status last_visual_status=MUSIC_STOPPED;
 static lv_obj_t *surface;
 static bool held,dragged,visible=true;
 static lv_point_t point,origin;
@@ -109,6 +116,8 @@ static void controls(bool show){
         if(show) lv_obj_clear_flag(obj,LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(obj,LV_OBJ_FLAG_HIDDEN);
     }
+    if(!show&&visual_mode!=PLASMA_MODE){lv_obj_clear_flag(mode_title,LV_OBJ_FLAG_HIDDEN);lv_obj_clear_flag(mode_hint,LV_OBJ_FLAG_HIDDEN);}
+    else {lv_obj_add_flag(mode_title,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(mode_hint,LV_OBJ_FLAG_HIDDEN);}
 }
 static void interact(lv_event_t *ev){
     lv_event_code_t code=lv_event_get_code(ev);
@@ -135,7 +144,21 @@ static void animate(music_status st){
         controls(false);
     if(lv_tick_elaps(last_frame)<40)return;
     last_frame=lv_tick_get();
-    draw_globe(&globe, music_energy(), held,point.x,point.y);
+    unsigned energy=music_energy();
+    if(visual_mode==PLASMA_MODE){
+        draw_globe(&globe,energy,held,point.x,point.y);
+    }else{
+        bool active=st==MUSIC_PLAYING;
+        if(last_visual_status!=st){
+            if(st==MUSIC_OPENING||st==MUSIC_STOPPED){vis_reset(&visualizer);snapshot.count=0;}
+            visual_redraw=true;
+        }
+        if(active&&music_visual_snapshot(&snapshot)&&vis_analyze(&visualizer,&snapshot,visual_mode))visual_redraw=true;
+        if(!visual_redraw){last_visual_status=st;return;}
+        draw_visual(&visualizer,frame,&snapshot,visual_mode,active&&visualizer.have_frame);
+        visual_redraw=false;
+    }
+    last_visual_status=st;
     lv_obj_invalidate(surface);
 }
 
@@ -150,7 +173,8 @@ static void refresh(void){
     enable(PREV,files.count-files.first>1); enable(NEXT,files.count-files.first>1);
     static const char *states[]={"Ready","Opening","Drag for light  /  Tap for controls","Finished","Decoder unavailable","Unsupported or unreadable","Output error"};
     music_status st=music_get_status();
-    lv_label_set_text(state,error ? error : !files.count ? "Open music or drag to play" : states[st]);
+    lv_label_set_text(state,error ? error : !files.count ? "Open music to start" :
+        st==MUSIC_PLAYING&&visual_mode!=PLASMA_MODE ? "Tap view to hide controls" : states[st]);
     lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_STOP "  Stop":LV_SYMBOL_PLAY "  Play");
     lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
     if(files.count && strcmp(lv_label_get_text(track),leaf(files.entries[index_now].path)))
@@ -240,6 +264,18 @@ static void clicked(lv_event_t *ev){
         id=PLAY;
     }
     switch(id){
+    case MODE_PICK:
+        for(int m=0;m<VIS_MODE_COUNT;++m)
+            lv_obj_set_style_bg_color(buttons[MODE_PLASMA+m],lv_color_hex(m==(int)visual_mode?0x14635d:0x233147),0);
+        lv_scr_load(mode_screen);return;
+    case MODE_BACK:
+        lv_scr_load(player);controls(true);return;
+    case MODE_PLASMA: case MODE_SPECTROGRAM: case MODE_SPECTRUM: case MODE_SCOPE:
+        visual_mode=(enum VisualMode)(id-MODE_PLASMA);
+        vis_reset(&visualizer);visual_redraw=true;
+        lv_label_set_text_fmt(mode_button,"%s  " LV_SYMBOL_DOWN,mode_name[visual_mode]);
+        lv_label_set_text(mode_title,mode_name[visual_mode]);
+        lv_scr_load(player);controls(false);refresh();animate(music_get_status());return;
     case BT:
         music_stop();
         error=NULL;
@@ -318,7 +354,7 @@ static void build_ui(void){
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x0b1220),0);
     lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);
     player=lv_scr_act();
-    init_globe();
+    init_globe();vis_init(&visualizer);vis_reset(&visualizer);
     surface=lv_canvas_create(player);
     lv_canvas_set_buffer(surface,frame,W,W,LV_IMG_CF_TRUE_COLOR);
     lv_obj_center(surface);
@@ -326,16 +362,29 @@ static void build_ui(void){
     lv_obj_clear_flag(surface,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(surface,interact,LV_EVENT_ALL,NULL);
     draw_globe(&globe,0,0,0,0);
+    mode_title=lv_label_create(surface);
+    lv_obj_set_style_text_font(mode_title,&lv_font_montserrat_20,0);
+    lv_obj_set_style_text_color(mode_title,lv_color_hex(0x5de5d0),0);
+    lv_obj_align(mode_title,LV_ALIGN_TOP_MID,0,35);
+    lv_label_set_text(mode_title,mode_name[visual_mode]);
+    lv_obj_add_flag(mode_title,LV_OBJ_FLAG_HIDDEN);
+    mode_hint=lv_label_create(surface);
+    lv_obj_set_style_text_font(mode_hint,&lv_font_montserrat_14,0);
+    lv_obj_set_style_text_color(mode_hint,lv_color_hex(0xa4b5ca),0);
+    lv_label_set_text(mode_hint,"Tap for controls");
+    lv_obj_align(mode_hint,LV_ALIGN_BOTTOM_MID,0,-26);
+    lv_obj_add_flag(mode_hint,LV_OBJ_FLAG_HIDDEN);
     item("Exit",-69,-130,62,42,EXIT_APP);
     item(LV_SYMBOL_BLUETOOTH,-7,-130,50,42,BT);
     item("Open",61,-130,74,42,OPEN);
-    track=item("Plasma",0,-90,0,20,-1);
+    track=item("Visualizations",0,-90,0,20,-1);
     names14=lv_font_montserrat_14; names14.fallback=&hebrew_14;
     names20=lv_font_montserrat_20; names20.fallback=&hebrew_20;
     filename_style(track,&names20);
     lv_obj_set_width(track,248);
     lv_label_set_long_mode(track,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(track,LV_TEXT_ALIGN_CENTER,0);
+    mode_button=item("Plasma  " LV_SYMBOL_DOWN,0,-47,236,36,MODE_PICK);
     state=item("",0,51,0,14,-1);
     item(LV_SYMBOL_PREV,-96,91,52,46,PREV);
     play=item("Play",0,91,126,46,PLAY);
@@ -372,6 +421,14 @@ static void build_ui(void){
     page_label=item("",0,105,0,14,-1);
     filter=item("Show all",0,139,114,42,FILTER);
     show_page();
+    mode_screen=lv_obj_create(NULL);
+    lv_scr_load(mode_screen);
+    lv_obj_clear_flag(mode_screen,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(mode_screen,lv_color_hex(0x090f1c),0);
+    item("Back",0,-132,101,39,MODE_BACK);
+    lv_obj_t *heading=item("Visualizations",0,-91,0,20,-1);
+    lv_obj_set_style_text_color(heading,lv_color_hex(0x65efca),0);
+    for(int m=0;m<VIS_MODE_COUNT;++m)item(mode_name[m],0,-43+m*51,236,43,MODE_PLASMA+m);
     lv_scr_load(player);
     refresh();
 }

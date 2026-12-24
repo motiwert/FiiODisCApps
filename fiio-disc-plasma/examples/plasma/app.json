@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "name": "Plasma",
+    "name": "Visualizations",
     "icon": "icon.png",
     "executable": "plasma",
     "audio_mode": "self",

@@ -4,7 +4,7 @@ The [MIT License](LICENSE) covers this project's original code. The following co
 
 ## App packages
 
-Each current install package includes a folder at `apps/<name>/notices/`. You can also read the notices in the source tree for [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) and [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/).
+Each current install package includes a folder at `apps/<name>/notices/`. You can also read the notices in the source tree for [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Visualizations](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) and [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/).
 
 | Component | License | File in `notices/` |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Portions of this software are copyright © The FreeType Project (www.freetype.or
 
 ## Vendor hardware library
 
-Theremin, Trainer, Plasma and Toolbox include `libdisc_hw.so.1` in their individual ZIPs and in the combined download. Files and Recorder omit it. The SDK supplies this library as a prebuilt binary with interface headers. This repository provides no source for the library and grants no redistribution rights to it. Verify the vendor’s terms before redistributing the binary.
+Theremin, Trainer, Visualizations and Toolbox include `libdisc_hw.so.1` in their individual ZIPs and in the combined download. Files and Recorder omit it. The SDK supplies this library as a prebuilt binary with interface headers. This repository provides no source for the library and grants no redistribution rights to it. Verify the vendor’s terms before redistributing the binary.
 
 ## External build dependencies
 

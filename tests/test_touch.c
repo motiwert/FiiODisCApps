@@ -8,8 +8,18 @@ bool audio_out_bluetooth_active(void){return false;}
 void audio_out_bt_level(unsigned v){}
 void radio_ui_open(lv_obj_t *p,const lv_font_t *f,bool bt){}
 #ifndef THEREMIN
+#ifdef PLASMA
+static music_status simulated_status=MUSIC_STOPPED;
+static unsigned played,stopped;
+static VisSnapshot simulated_pcm;
+static lv_color_t screen_copy[360*360];
+music_status music_get_status(void){return simulated_status;}
+void music_stop(void){++stopped;simulated_status=MUSIC_STOPPED;}
+bool music_visual_snapshot(VisSnapshot *s){*s=simulated_pcm;return true;}
+#else
 music_status music_get_status(void){return MUSIC_STOPPED;}
 void music_stop(void){}
+#endif
 void set_pitch(int n){}
 #ifdef TRAINER
 int music_get_key(void){return 21;}
@@ -23,14 +33,31 @@ int hq_export_path(const char *source,int p,int t,char *dest,size_t n){(void)sou
 #endif
 void set_speed(int n){}
 void music_set_attenuation(unsigned v){}
-int music_play(disc_hw_audio *a,const char *p){return 0;}
+int music_play(disc_hw_audio *a,const char *p){
+#ifdef PLASMA
+    ++played;simulated_status=MUSIC_PLAYING;
+#endif
+    return 0;
+}
 int disc_hw_audio_open(disc_hw_audio **a,unsigned b){return 0;}
 int disc_hw_audio_set_attenuation(disc_hw_audio *a,unsigned b,unsigned c){return 0;}
 unsigned music_energy(void){return 0;}
 #endif
 
 static int pressed,px,py;
-static void flush(lv_disp_drv_t *d,const lv_area_t *r,lv_color_t *p){lv_disp_flush_ready(d);}
+static void flush(lv_disp_drv_t *d,const lv_area_t *r,lv_color_t *p){
+#ifdef PLASMA
+    for(int y=r->y1;y<=r->y2;++y)for(int x=r->x1;x<=r->x2;++x)screen_copy[y*360+x]=*p++;
+#endif
+    lv_disp_flush_ready(d);
+}
+#ifdef PLASMA
+static void snap(const char *name){
+    FILE *f=fopen(name,"wb");assert(f);fputs("P6\n360 360\n255\n",f);
+    for(unsigned n=0;n<360*360;++n){uint32_t c=lv_color_to32(screen_copy[n]);fputc(c>>16&255,f);fputc(c>>8&255,f);fputc(c&255,f);}
+    fclose(f);
+}
+#endif
 static void input(lv_indev_drv_t *d,lv_indev_data_t *data){
     data->point=(lv_point_t){px,py};
     data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
@@ -84,6 +111,34 @@ static void exercise(void){
     // Tapping after the drag must select the currently displayed row.
     step(1,150,130);step(0,150,130);
     assert(lv_scr_act()==player && index_now==12);
+#ifdef PLASMA
+    assert(played==1&&music_get_status()==MUSIC_PLAYING);
+    unsigned stops_before=stopped;
+    simulated_pcm.rate=48000;simulated_pcm.count=VIS_FFT;simulated_pcm.generation=1;
+    for(unsigned i=0;i<VIS_FFT;++i){
+        simulated_pcm.left[i]=(int16_t)(22000*sin(2*VIS_PI*440*i/48000));
+        simulated_pcm.right[i]=(int16_t)(16000*sin(2*VIS_PI*880*i/48000));
+    }
+    controls(true);step(0,180,180);snap("visual-controls.ppm");
+    for(unsigned m=1;m<VIS_MODE_COUNT;++m){
+        step(1,180,133);step(0,180,133);assert(lv_scr_act()==mode_screen);
+        if(m==1)snap("visual-menu.ppm");
+        step(1,180,137+51*m);step(0,180,137+51*m);
+        assert(lv_scr_act()==player&&visual_mode==m&&!visible);
+        for(unsigned i=0;i<(m==SPECTROGRAM_MODE?VW:2);++i){
+            simulated_pcm.serial+=1920;lv_tick_inc(40);animate(MUSIC_PLAYING);
+        }
+        step(0,180,180);
+        snap(m==1?"visual-spectrogram.ppm":m==2?"visual-spectrum.ppm":"visual-scope.ppm");
+        assert(played==1&&stopped==stops_before&&music_get_status()==MUSIC_PLAYING);
+        step(1,180,180);step(0,180,180);assert(visible);
+    }
+    step(1,180,133);step(0,180,133);assert(lv_scr_act()==mode_screen);
+    step(1,180,137);step(0,180,137);assert(visual_mode==PLASMA_MODE&&lv_scr_act()==player&&!visible);
+    assert(played==1&&stopped==stops_before);
+    lv_tick_inc(40);animate(MUSIC_PLAYING);step(0,180,180);snap("visual-plasma.ppm");
+    puts("Visualization selector switches all four modes without restarting music");
+#endif
 #ifdef TRAINER
     step(1,299,141);step(0,299,141);step(1,299,141);step(0,299,141);
     step(1,258,50);step(0,258,50);assert(lv_scr_act()==export_screen);

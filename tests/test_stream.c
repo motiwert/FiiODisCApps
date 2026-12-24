@@ -47,6 +47,9 @@ int audio_out_drain(audio_out *out){
 static music_status play(int frames,int last){
     atomic_store(&stop_requested,false);
     decoder_api fake={.read=decode};
+#ifdef PLASMA
+    capture_begin(48000);
+#endif
     reads=drains=0;
     remaining=received=frames;
     terminal=last;
@@ -79,5 +82,10 @@ int main(void){
     change_controls=false;set_pitch(0);set_speed(100);
 #endif
     assert(play(257,DECODE_EOF)==MUSIC_FINISHED && received==0);
+#ifdef PLASMA
+    VisSnapshot saved={0};assert(music_visual_snapshot(&saved));
+    assert(saved.rate==48000&&saved.count==257&&saved.left[0]==32767&&saved.right[0]==0);
+    music_stop();assert(music_visual_snapshot(&saved)&&!saved.count&&!saved.rate);
+#endif
     puts("Stereo playback, short tracks, decoder errors, stop and restart passed");
 }

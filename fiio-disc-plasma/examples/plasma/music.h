@@ -2,6 +2,7 @@
 #define WOODEN_FISH_MUSIC_H
 
 #include "disc_hw.h"
+#include "visual_data.h"
 
 typedef enum {
     MUSIC_STOPPED,

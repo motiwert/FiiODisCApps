@@ -11,7 +11,7 @@ if (($#)); then apps=("$@"); fi
 for app in "${apps[@]}"; do
     case "$app" in
         trainer) package=Trainer-Plus-TF.zip ;;
-        plasma) package=Plasma-Plus-TF.zip ;;
+        plasma) package=Visualizations-TF.zip ;;
         files) package=Files-TF.zip ;;
         theremin) package=Theremin-TF.zip ;;
         recorder) package=Recorder-TF.zip ;;

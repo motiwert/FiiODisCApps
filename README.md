@@ -8,7 +8,7 @@ Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play 
 | --- | --- | --- | --- |
 | [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently; estimate keys; export high-quality MP3 | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
-| [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
+| [Visualizations](fiio-disc-plasma/) | Interactive plasma, live spectrogram, spectrum analyzer and oscilloscope | [Visualizations ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Visualizations-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 | [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, reference pitches, scales, chords, circle of fifths, Bluetooth playback and headset tuner | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
 | [Recorder](fiio-disc-recorder/) | Record, replay and delete Bluetooth voice memos | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
@@ -47,13 +47,15 @@ To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch
 
 A metronome with tap tempo and gradual ramp, directly selectable guitar/violin notes and chromatic reference pitches, scales, keyboard and guitar chord dictionary, reverse chord lookup and interactive circle of fifths. Volume uses the DISC hardware attenuation range, from 0 to 10. Supports wired or Bluetooth A2DP output and a live **BT tuner** using an HFP/HSP headset microphone. See the [Toolbox guide](fiio-disc-toolbox/).
 
-## Plasma
+## Visualizations
 
-![Plasma music player and interactive light display](fiio-disc-plasma/Plasma.png)
+![Four visualizations and mode selector](fiio-disc-plasma/Visualizations.png)
 
-Bass makes the center pulse. Treble adds movement to the filaments. Drag a finger across the globe to attract the light, even in silence. The controls hide during playback. Tap the globe to show them again.
+Open a song, then tap the current view name to select **Plasma**, **Spectrogram**, **Spectrum analyzer** or **Oscilloscope**. Switching views keeps the track playing. Tap the display to show or hide playback controls. The graph views use decoded stereo audio; the spectrum and spectrogram show logarithmic frequency bands, and the oscilloscope shows the left and right waveforms over 20 ms.
 
-[Watch the simulated demo](fiio-disc-plasma/Plasma-demo.mp4)
+Drag a finger across Plasma to attract the light. Bass pulses the center and treble adds movement. The controls hide automatically during playback.
+
+[Visualizations guide](fiio-disc-plasma/) · [Original Plasma demo](fiio-disc-plasma/Plasma-demo.mp4)
 
 > **Photosensitivity warning** — Plasma contains flickering light.
 
@@ -79,16 +81,16 @@ Recorder writes 48 kHz stereo WAV files to **Recordings** on the card. The mic s
 
 ## Music and Bluetooth
 
-Trainer and Plasma play directly from your card. Tap **Open** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
+Trainer and Visualizations play directly from your card. Tap **Open** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
 
-The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Plasma, Theremin and Toolbox can connect to headphones or speakers using A2DP with SBC.
+The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Visualizations, Theremin and Toolbox can connect to headphones or speakers using A2DP with SBC.
 
 1. Lower the receiver volume and put the device in pairing mode.
 2. Tap the Bluetooth icon near **Exit** (or **Bluetooth** on the Toolbox home screen). Opening this screen stops audio.
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
 4. Check for the Bluetooth indicator before playing. Use wired headphones for lower latency on Theremin and the Toolbox metronome.
 
-These apps remember their last connected device on a writable card. Trainer, Plasma and Theremin try to reconnect when launched; Toolbox reconnects when you open Bluetooth. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. The tuner stops playback, reuses the headset already connected in the Toolbox Bluetooth menu, and opens only its voice microphone. If no headset is connected, use Bluetooth to connect one first. Back closes microphone capture without deliberately disconnecting the headset.
+These apps remember their last connected device on a writable card. Trainer, Visualizations and Theremin try to reconnect when launched; Toolbox reconnects when you open Bluetooth. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. The tuner stops playback, reuses the headset already connected in the Toolbox Bluetooth menu, and opens only its voice microphone. If no headset is connected, use Bluetooth to connect one first. Back closes microphone capture without deliberately disconnecting the headset.
 
 ## Development and support
 
@@ -96,10 +98,10 @@ Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for 
 
 The published packages are built from source; see BUILDING.md for verification. Toolbox and the updated Trainer have host tests. Trainer MP3 export additionally passed a MIPS emulation test using the actual V2.73 loader and runtime. The new features still need physical device testing. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
 
-These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Plasma](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) and [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/).
+These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Visualizations](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) and [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/).
 
 ## License
 
 The [MIT License](LICENSE) covers the original code written for these apps. Keep the copyright and permission notices with copies or substantial portions of that code.
 
-Third-party software and fonts have separate terms. The Theremin, Trainer, Plasma and Toolbox ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.
+Third-party software and fonts have separate terms. The Theremin, Trainer, Visualizations and Toolbox ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.

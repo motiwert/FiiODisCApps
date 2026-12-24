@@ -28,7 +28,7 @@ for app in theremin plasma trainer; do
         "$work/$t"
     done
     gcc "${common[@]}" "${flags[@]}" -D"${app^^}" -I"$dir" tests/test_touch.c "$dir"/hebrew_*.c "$work/host.a" -lm -o "$work/touch"
-    "$work/touch"
+    (cd "$work" && ./touch)
     if [[ $app == theremin ]]; then
         gcc "${common[@]}" "$dir/test_synth.c" -lm -o "$work/synth"
         "$work/synth"
@@ -47,6 +47,8 @@ cp -R fiio-disc-files/examples/files/{testdata,icon.png} "$work/"
 (cd "$work" && ./files)
 gcc "${common[@]}" fiio-disc-plasma/examples/plasma/test_globe.c -lm -o "$work/globe"
 "$work/globe"
+gcc "${common[@]}" fiio-disc-plasma/examples/plasma/test_visualizer.c -lm -o "$work/visualizer"
+"$work/visualizer"
 gcc "${common[@]}" fiio-disc-trainer/examples/trainer/test.c -lm -o "$work/trainer"
 "$work/trainer" > "$work/tones.txt"
 echo "Trainer combinations passed: $(wc -l < "$work/tones.txt")"

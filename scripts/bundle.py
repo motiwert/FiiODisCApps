@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 packages = {
     "recorder": "Recorder-TF.zip",
     "trainer": "Trainer-Plus-TF.zip",
-    "plasma": "Plasma-Plus-TF.zip",
+    "plasma": "Visualizations-TF.zip",
     "files": "Files-TF.zip",
     "theremin": "Theremin-TF.zip",
     "toolbox": "Toolbox-TF.zip",
