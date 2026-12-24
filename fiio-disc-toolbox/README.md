@@ -19,8 +19,9 @@ or the DISC's long-press exit. The stock player is not modified.
 - **Metronome:** 20–300 BPM; tap tempo, 1–12 beats per bar, subdivisions 1–4,
   first-beat accent, and optional +2/+5 BPM every four bars. Tap Start/Stop.
 - **Tuning whistle:** guitar (E2 A2 D3 G3 B3 E4), violin (G3 D4 A4 E5)
-  and chromatic reference pitches C1–C7. Adjust A4 from 415–466 Hz and
-  switch between pure or harmonic-rich tones. This is a reference pitch,
+  and chromatic reference pitches C1–C7. Tap the desired string or note;
+  use Oct −/+ to change chromatic octave. Options opens the A4 calibration
+  (415–466 Hz) and pure/harmonic-rich tone controls. This is a reference pitch,
   not a microphone tuner.
 - **Scales:** 12 roots, 12 scale formulas, keyboard or first-position guitar
   fretboard, note names and an ascending/descending repeating practice drill.
@@ -32,7 +33,8 @@ or the DISC's long-press exit. The stock player is not modified.
 - **Circle of fifths:** tap any major/relative-minor pair to see the
   key signature and its IV and V chords.
 
-Volume is a deliberately conservative 1–5 digital level on wired output.
+Volume uses the same 0–10 hardware attenuation range as Trainer, with
+explicit −/+ controls. Maximum level is raised; start low.
 Stop sound before removing headphones. Toolbox currently uses the wired DAC;
 Bluetooth is not supported in this version. Guitar voicings are generated
 from note membership, bass inversion, fret span and a simple fingering/barre

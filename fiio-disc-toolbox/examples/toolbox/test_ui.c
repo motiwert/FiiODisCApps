@@ -41,8 +41,20 @@ int main(void){
     tap(180,102);assert(page==METRONOME);tap(294,131);assert(bpm==101);tap(180,301);assert(playing);
     tap(180,301);assert(!playing);snap("toolbox-metronome.ppm");
     tap(127,48);assert(page==HOME);
-    tap(180,147);assert(page==WHISTLE);tap(180,127);assert(instrument==1);tap(294,175);assert(selected_note==1);
-    snap("toolbox-whistle.ppm");tap(127,48);
+    tap(180,147);assert(page==WHISTLE);tap(180,125);assert(instrument==1);
+    tap(233,175);assert(selected_note==1);
+    tap(127,218);assert(selected_note==2);
+    tap(233,218);assert(selected_note==3);
+    tap(259,48);assert(volume==3);tap(177,48);assert(volume==2);
+    snap("toolbox-whistle.ppm");
+    tap(274,125);assert(instrument==2);
+    tap(285,204);assert(chromatic_note%12==7); /* G */
+    int old=chromatic_note;tap(294,279);assert(chromatic_note==old+12);
+    snap("toolbox-chromatic.ppm");
+    tap(86,125);assert(instrument==0);tap(264,218);assert(selected_note==5);
+    snap("toolbox-guitar-tuning.ppm");tap(129,314);assert(page==WHISTLE_SETTINGS);
+    tap(294,156);assert(a4==441);tap(127,48);assert(page==WHISTLE);
+    tap(127,48);
     tap(180,192);assert(page==SCALES);tap(280,241); /* outside controls; no change */
     snap("toolbox-scale.ppm");tap(127,48);
     tap(180,237);assert(page==CHORDS);tap(294,119);assert(root==1);

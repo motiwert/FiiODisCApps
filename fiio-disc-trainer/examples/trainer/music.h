@@ -2,6 +2,7 @@
 #define WOODEN_FISH_MUSIC_H
 
 #include "disc_hw.h"
+#include <stddef.h>
 
 typedef enum {
     MUSIC_STOPPED,
@@ -11,6 +12,10 @@ typedef enum {
     MUSIC_DECODER_UNAVAILABLE,
     MUSIC_DECODE_ERROR,
     MUSIC_OUTPUT_ERROR,
+    MUSIC_EXPORTING,
+    MUSIC_EXPORTED,
+    MUSIC_EXPORT_FAILED,
+    MUSIC_EXPORT_CANCELLED,
 } music_status;
 
 void set_speed(int percent);
@@ -22,5 +27,9 @@ music_status music_get_status(void);
 /* 0..11 major, 12..23 minor, -1 unknown. */
 int music_get_key(void);
 void music_clear_key(void);
+int music_export(const char *path,int pitch,int tempo);
+void music_cancel_export(void);
+void music_export_progress(int *stage,unsigned *value);
+int music_export_result(void);
 
 #endif

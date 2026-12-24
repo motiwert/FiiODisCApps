@@ -78,13 +78,19 @@ static void *audio_loop(void *unused){
     (void)unused;
     disc_hw_audio *dac=NULL;
     audio_out *out=NULL;
-    if(disc_hw_audio_open(&dac,RATE)||disc_hw_audio_set_attenuation(dac,76,76))goto failure;
+    if(disc_hw_audio_open(&dac,RATE)||disc_hw_audio_set_attenuation(dac,100,100))goto failure;
     out=audio_out_open(RATE,false);if(!out)goto failure;
     Voice v={0};
     int32_t samples[BLOCK*2];
     atomic_store(&audio_status,AUDIO_READY);
+    int previous_volume=-1;
     while(!atomic_load(&stop_audio)){
         pthread_mutex_lock(&command_lock);Command c=command;pthread_mutex_unlock(&command_lock);
+        if(c.volume!=previous_volume){
+            unsigned level=reference_attenuation(c.volume);
+            if(disc_hw_audio_set_attenuation(dac,level,level))goto failure;
+            previous_volume=c.volume;
+        }
         render_reference(&v,&c,samples);
         if(audio_out_write(out,samples,BLOCK))goto failure;
     }
@@ -110,11 +116,11 @@ static void play_command(Command c){
         if(!worker_started)atomic_store(&audio_status,AUDIO_ERROR);
     }
 }
-enum { HOME, METRONOME, WHISTLE, SCALES, CHORDS, FIFTHS, FINDER };
-enum { BACK=1, EXIT_APP, VOLUME, BPM_DOWN, BPM_UP, TAP, METER, SUBDIVISION, RAMP,
+enum { HOME, METRONOME, WHISTLE, SCALES, CHORDS, FIFTHS, FINDER, WHISTLE_SETTINGS };
+enum { BACK=1, EXIT_APP, VOLUME_DOWN, VOLUME_UP, BPM_DOWN, BPM_UP, TAP, METER, SUBDIVISION, RAMP,
        PLAY_SOUND, INSTRUMENT, NOTE_DOWN, NOTE_UP, CAL_DOWN, CAL_UP,TIMBRE,
        ROOT_DOWN,ROOT_UP,TYPE_DOWN,TYPE_UP,VIEW,INVERSION,VOICING,DIRECTION,
-       FIND, CLEAR, CIRCLE_BASE=100, NOTE_BASE=200, HOME_BASE=300 };
+       FIND, CLEAR, WHISTLE_OPTIONS, OCT_DOWN, OCT_UP, PRESET_BASE=70, STRING_BASE=80, CHROMATIC_BASE=90, CIRCLE_BASE=110, NOTE_BASE=200, HOME_BASE=300 };
 static const unsigned bg=0x0d1727, panel=0x20344b, mint=0x79ebd0, gold=0xffc27c, white=0xf0f6ff, muted=0xa1b9ce;
 static lv_obj_t *screen,*audio_label,*header_label;
 static bool rebuild;
@@ -161,7 +167,7 @@ static void audio_update(void){
     if(!playing){stop_sound();return;}
     Command c={.mode=QUIET,.a4=a4,.volume=volume,.timbre=timbre};
     if(page==METRONOME){c.mode=METRO;c.bpm=bpm;c.beats=beats;c.sub=sub;c.ramp=ramp;}
-    else if(page==WHISTLE){
+    else if(page==WHISTLE||page==WHISTLE_SETTINGS){
         c.mode=TONE;c.count=1;
         c.midi[0]=instrument==0?guitar[selected_note]:instrument==1?violin[selected_note]:chromatic_note;
     }else if(page==SCALES){
@@ -191,12 +197,19 @@ static void on_click(lv_event_t *e){
     if(id>=HOME_BASE){switch_page(id-HOME_BASE);return;}
     if(id>=NOTE_BASE){selected_mask^=1u<<(id-NOTE_BASE);rebuild=true;return;}
     if(id>=CIRCLE_BASE){circle=id-CIRCLE_BASE;rebuild=true;return;}
+    if(id>=CHROMATIC_BASE){chromatic_note=chromatic_note/12*12+id-CHROMATIC_BASE;audio_update();rebuild=true;return;}
+    if(id>=STRING_BASE){selected_note=id-STRING_BASE;audio_update();rebuild=true;return;}
+    if(id>=PRESET_BASE){instrument=id-PRESET_BASE;selected_note=0;audio_update();rebuild=true;return;}
     switch(id){
     case EXIT_APP:done=1;return;
-    case BACK:switch_page(page==FINDER?CHORDS:HOME);return;
+    case BACK:if(page==WHISTLE_SETTINGS){page=WHISTLE;rebuild=true;return;}switch_page(page==FINDER?CHORDS:HOME);return;
+    case WHISTLE_OPTIONS:page=WHISTLE_SETTINGS;rebuild=true;return;
     case FIND:selected_mask=0;switch_page(FINDER);return;
     case CLEAR:selected_mask=0;break;
-    case VOLUME:volume = volume==5 ? 1 : volume+1;break;
+    case VOLUME_DOWN:if(volume>0)--volume;break;
+    case VOLUME_UP:if(volume<10)++volume;break;
+    case OCT_DOWN:if(chromatic_note>=36)chromatic_note-=12;break;
+    case OCT_UP:if(chromatic_note<96)chromatic_note+=12;break;
     case BPM_DOWN:if(bpm>20)--bpm;tap_count=tap_sum=0;break;
     case BPM_UP:if(bpm<300)++bpm;tap_count=tap_sum=0;break;
     case TAP:{
@@ -238,8 +251,13 @@ static void on_click(lv_event_t *e){
     audio_update();rebuild=true;
 }
 static void hdr(const char *title,bool audio){
-    button_at("Back",-53,-132,74,39,BACK,panel,14);
-    if(audio){char s[24];snprintf(s,sizeof s,"Vol %d",volume);button_at(s,52,-132,74,39,VOLUME,panel,14);}
+    button_at("Back",-53,-132,64,39,BACK,panel,14);
+    if(audio){
+        char s[24];snprintf(s,sizeof s,"Vol %d",volume);
+        button_at("-", -3,-132,30,34,VOLUME_DOWN,panel,20);
+        label_at(screen,s,37,-132,14,white);
+        button_at("+",79,-132,32,34,VOLUME_UP,panel,20);
+    }
     header_label=label_at(screen,title,0,-96,24,mint);
 }
 static void adjust(const char *s,int y,int minus,int plus){
@@ -317,12 +335,32 @@ static void build_ui(void){
     }else if(page==WHISTLE){
         hdr("Tuning whistle",true);
         const char *presets[]={"Guitar","Violin","Chromatic"};
-        button_at(presets[instrument],0,-53,150,38,INSTRUMENT,panel,20);
+        for(int i=0;i<3;++i)button_at(presets[i],-94+i*94,-55,90,38,PRESET_BASE+i,instrument==i?mint:panel,14);
         int midi=instrument==0?guitar[selected_note]:instrument==1?violin[selected_note]:chromatic_note;
-        snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));adjust(s,-5,NOTE_DOWN,NOTE_UP);
-        snprintf(s,sizeof s,"A4 = %d Hz",a4);adjust(s,43,CAL_DOWN,CAL_UP);
-        button_at(timbre?"Reed":"Pure", -72,94,98,39,TIMBRE,panel,20);
-        button_at(playing?"Stop":"Sound",62,94,112,39,PLAY_SOUND,mint,20);audio_footer();
+        if(instrument==2){
+            for(int i=0;i<12;++i)button_at(note_names[i],-105+(i%4)*70,-13+(i/4)*37,64,33,CHROMATIC_BASE+i,midi%12==i?mint:panel,20);
+            snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));
+            button_at("Oct -",-107,99,58,34,OCT_DOWN,panel,14);
+            label_at(screen,s,0,99,20,white);
+            button_at("Oct +",107,99,58,34,OCT_UP,panel,14);
+        }else{
+            const int *strings=instrument==0?guitar:violin;
+            int count=instrument==0?6:4,cols=instrument==0?3:2;
+            for(int i=0;i<count;++i){
+                int note=strings[i];snprintf(s,sizeof s,"%s%d",note_names[note%12],note/12-1);
+                button_at(s,cols==3?-84+(i%3)*84:-53+(i%2)*106,-5+(i/cols)*43,cols==3?77:100,39,STRING_BASE+i,selected_note==i?mint:panel,20);
+            }
+            snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));
+            label_at(screen,s,0,84,20,white);
+        }
+        button_at("Options",-51,134,88,34,WHISTLE_OPTIONS,panel,14);
+        button_at(playing?"Stop":"Sound",51,134,90,34,PLAY_SOUND,mint,14);
+        audio_label=header_label;last_audio=-1;
+    }else if(page==WHISTLE_SETTINGS){
+        hdr("Reference options",true);
+        snprintf(s,sizeof s,"A4 = %d Hz",a4);adjust(s,-24,CAL_DOWN,CAL_UP);
+        button_at(timbre?"Reed":"Pure",0,35,148,42,TIMBRE,panel,20);
+        button_at(playing?"Stop":"Sound",0,93,138,42,PLAY_SOUND,mint,20);audio_footer();
     }else if(page==SCALES||page==CHORDS){
         bool chord=page==CHORDS;const Formula *f=chord?&chords[chord_type]:&scales[scale_type];
         hdr(chord?"Chord dictionary":"Scales",true);
@@ -443,7 +481,7 @@ int main(void){
         int current=atomic_load(&audio_status);
         if(audio_label&&current!=last_audio){
             last_audio=current;
-            lv_label_set_text(audio_label,current==AUDIO_ERROR?"Audio error - retry":current==AUDIO_STARTING?"Opening audio...":page==CHORDS?"Chord dictionary":"");
+            lv_label_set_text(audio_label,current==AUDIO_ERROR?"Audio error - retry":current==AUDIO_STARTING?"Opening audio...":page==CHORDS?"Chord dictionary":page==WHISTLE?"Tuning whistle":"");
         }
         lv_timer_handler();usleep(5000);
     }

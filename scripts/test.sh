@@ -66,3 +66,16 @@ gcc "${common[@]}" "${flags[@]}" "$dir/test_ui.c" "$work/host.a" -lm -o "$work/t
 (cd "$work" && ./toolbox-ui)
 gcc "${common[@]}" fiio-disc-trainer/examples/trainer/test_key.c -lm -o "$work/key-test"
 "$work/key-test"
+
+echo "Testing Trainer high quality export (host libmp3lame.so.0 required)"
+dir=fiio-disc-trainer/examples/trainer
+gcc "${common[@]}" -fPIC -c "$dir/export_path.c" -o "$work/export-path.o"
+gcc "${common[@]}" -c "$dir/export_loader.c" -o "$work/export-loader.o"
+# Do not reuse executable -no-pie flag when creating shared library.
+g++ -std=c++11 -O2 -fPIC -shared "$dir/export_hq.cpp" "$dir/export_path.c" -ldl -lm -o "$work/libtrainerhq.so"
+g++ -std=c++11 "${common[@]}" "$dir/test_export.cpp" "$work/export-path.o" "$work/export-loader.o" -ldl -lm -o "$work/hq-export"
+mkdir -p "$work/export"
+(cd "$work/export" && LD_LIBRARY_PATH="$work${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ../hq-export)
+if command -v ffmpeg >/dev/null; then
+    python3 scripts/test-export.py "$work/export/kuku+2x75%.mp3"
+fi

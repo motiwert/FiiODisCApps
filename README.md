@@ -7,7 +7,7 @@ Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play 
 | App | What it does | Install package | Code |
 | --- | --- | --- | --- |
 | [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
-| [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently; estimate original and transposed keys | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
+| [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently; estimate keys; export high-quality MP3 | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 | [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, tuning whistle, scales, guitar/keyboard chords and circle of fifths | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
@@ -36,7 +36,7 @@ Start near the bottom of the pad. Slide right to raise pitch and up to increase 
 
 ![Trainer pitch and speed controls and Hebrew file browser](fiio-disc-trainer/Trainer-UI.png)
 
-To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged.
+To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Tap **Save** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
 
 - Adjust pitch from −6 to +6 semitones and speed from 50% to 150% in 5% steps.
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
@@ -45,7 +45,7 @@ To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch
 
 ## Musician's Toolbox
 
-A metronome with tap tempo and gradual ramp, guitar/violin/chromatic reference tones, scales, keyboard and guitar chord dictionary, reverse chord lookup and interactive circle of fifths. Wired headphones only in this version. See the [Toolbox guide](fiio-disc-toolbox/).
+A metronome with tap tempo and gradual ramp, directly selectable guitar/violin notes and chromatic reference pitches, scales, keyboard and guitar chord dictionary, reverse chord lookup and interactive circle of fifths. Volume uses the DISC hardware attenuation range, from 0 to 10. Wired headphones only in this version. See the [Toolbox guide](fiio-disc-toolbox/).
 
 ## Plasma
 

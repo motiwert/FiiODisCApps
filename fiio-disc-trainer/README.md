@@ -21,12 +21,20 @@ Bluetooth routing was tested with simulated audio devices. Pairing and playback 
 5. The key row estimates the original key during playback and displays the current key after transposition. For example, `Am > Bm` at +2.
 
 
+## Save a high-quality MP3
+
+On the player, tap **Save**, check the filename and pitch/tempo, then tap **Save** again. For `kuku.mp3` at +2 semitones and 75%, the new file is `kuku+2x75%.mp3` in the same directory. The original is never overwritten; an existing export with that name is not replaced. Other decoded audio inputs can also be exported as MP3.
+
+The offline exporter uses Signalsmith Stretch instead of the lightweight real-time processing, followed by LAME MP3 encoding at 320 kbps (32/44.1/48 kHz; lower valid bitrates at lower sample rates). It preserves stereo and applies peak attenuation only if needed to avoid clipping. It supports standard MP3 sample rates (8–48 kHz); the original sample rate must be supported. It does not copy ID3 metadata or artwork. This is not Audacity's exact algorithm.
+
+Playback stops during export. Rendering and encoding progress appear on screen; **Cancel** discards unfinished output. Export uses a temporary floating-point PCM file of roughly 21 MB per minute of output at 44.1 kHz stereo, plus the resulting MP3. Allow enough free card space. Processing may take considerably longer than playback on the DISC; the new export path has host tests but still needs testing on hardware.
+
 ## Key detection
 
 The built-in lightweight chroma/profile estimator uses original decoded PCM, before pitch and speed processing. It runs progressively over approximately the first minute of non-silent audio; typically several seconds are needed before showing a stable result. It finds major/minor keys, not individual chords or modulations. It may be uncertain or wrong for short tracks, unusual tuning, sparse harmony, percussion or songs changing key. No tags or files are modified. It is not the libKeyFinder implementation.
 
 ## Credits
 
-Trainer uses the SDK's wooden_fish example and hardware interface. The SDK supplies the compiler, libraries and device drivers separately. Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. See [third-party notices](notices/) for LVGL, lv_drivers, FreeType, tinyalsa and Noto Sans Hebrew. No additional license is granted for upstream components.
+Trainer uses the SDK's wooden_fish example and hardware interface. The SDK supplies the compiler, libraries and device drivers separately. Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved. See [third-party notices](examples/trainer/notices/) for LVGL, lv_drivers, FreeType, tinyalsa, Noto Sans Hebrew, Signalsmith Stretch/Linear and LAME. No additional license is granted for upstream components.
 
 [Build and test instructions](../BUILDING.md) · [All DISC apps](../README.md)

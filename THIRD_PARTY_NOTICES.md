@@ -15,6 +15,12 @@ Each current install package includes a folder at `apps/<name>/notices/`. You ca
 | Noto fonts | SIL Open Font License 1.1 | `Noto-LICENSE.txt` |
 | [stb_image 2.34](https://github.com/nothings/stb/blob/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_image.h) (Files only) | MIT | `stb_image.txt` |
 
+| Signalsmith Stretch 1.4.0 (Trainer export) | MIT | `Signalsmith-Stretch-MIT.txt` |
+| Signalsmith Linear 0.6.6 (Trainer export) | MIT | `Signalsmith-Linear-MIT.txt` |
+| LAME 3.100 (Trainer export) | LGPL | `LAME-LGPL.txt`, `LAME-SOURCE.txt` |
+
+The Trainer exporter dynamically loads a replaceable LAME shared library. Its corresponding source and build instructions are in the [Trainer vendor directory](fiio-disc-trainer/examples/trainer/vendor/) and [dependency build script](scripts/prepare-export-deps.sh). The optional exporter also links against C++ runtime libraries already present on DISC V2.73; these are not distributed in the app ZIP.
+
 Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved.
 
 ## Vendor hardware library

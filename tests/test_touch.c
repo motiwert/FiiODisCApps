@@ -14,6 +14,12 @@ void set_pitch(int n){}
 #ifdef TRAINER
 int music_get_key(void){return 21;}
 void music_clear_key(void){}
+static int export_calls;
+int music_export(const char *p,int sh,int t){(void)p;assert(sh==2&&t==100);++export_calls;return 0;}
+void music_cancel_export(void){}
+void music_export_progress(int *stage,unsigned *value){*stage=HQ_RENDER;*value=0;}
+int music_export_result(void){return HQ_OK;}
+int hq_export_path(const char *source,int p,int t,char *dest,size_t n){(void)source;return snprintf(dest,n,"Tune%+dx%d%%.mp3",p,t)<(int)n?HQ_OK:HQ_INVALID;}
 #endif
 void set_speed(int n){}
 void music_set_attenuation(unsigned v){}
@@ -78,6 +84,13 @@ static void exercise(void){
     // Tapping after the drag must select the currently displayed row.
     step(1,150,130);step(0,150,130);
     assert(lv_scr_act()==player && index_now==12);
+#ifdef TRAINER
+    step(1,299,141);step(0,299,141);step(1,299,141);step(0,299,141);
+    step(1,258,50);step(0,258,50);assert(lv_scr_act()==export_screen);
+    assert(!strcmp(lv_label_get_text(export_name),"Tune+2x100%.mp3"));
+    step(1,180,259);step(0,180,259);assert(export_calls==1);
+    step(1,180,309);step(0,180,309);assert(lv_scr_act()==player);
+#endif
     puts("Player touch, drag bounds and song selection passed");
 #endif
 }

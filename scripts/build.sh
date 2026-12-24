@@ -21,13 +21,20 @@ for app in "${apps[@]}"; do
     mkdir -p "$work/$app"
     git_source="fiio-disc-$app/examples/$app"
     cp -R "$git_source/"*.{c,h,json,png} "$git_source/Makefile" "$git_source/notices" "$git_source/Noto-LICENSE.txt" "$work/$app/"
+    if [[ $app == trainer ]]; then
+        export EXPORT_DEPS=$(realpath -m "${EXPORT_DEPS:-$PWD/dist/export-deps}")
+        SDK_ROOT="$sdk" ./scripts/prepare-export-deps.sh
+        export LD_LIBRARY_PATH="$EXPORT_DEPS/toolchain/usr/lib/x86_64-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+        cp -R "$git_source/vendor" "$work/$app/"
+        cp "$git_source/"*.cpp "$work/$app/"
+    fi
     for helper in "$git_source"/disc-demo.sh "$git_source"/headset.sh; do
         if [[ -f "$helper" ]]; then
             sh -n "$helper"
             cp "$helper" "$work/$app/"
         fi
     done
-    make -s -j"${JOBS:-2}" -C "$work/$app" SDK_ROOT="$sdk" package
+    make -s -j"${JOBS:-2}" -C "$work/$app" SDK_ROOT="$sdk" EXPORT_DEPS="${EXPORT_DEPS:-}" package
     (cd "$work/$app/build/tfcard" && zip -qr "$work/$package" apps)
     mv "$work/$package" "dist/$package"
     echo "Built dist/$package"

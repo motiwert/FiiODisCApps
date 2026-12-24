@@ -1,4 +1,5 @@
 #include "music.h"
+#include "export_hq.h"
 #include "key_detect.h"
 #include "radio_ui.h"
 #include "audio_out.h"
@@ -82,13 +83,17 @@ static void quit(int sig){ (void)sig; done=1; }
 static Listing files,browse;
 static size_t offset,index_now;
 static bool all;
-static lv_obj_t *player,*picker,*rows[5],*folder,*page_label,*filter;
+static lv_obj_t *player,*picker,*export_screen,*export_name,*export_detail,*export_progress_label,*export_start_label,*export_back_label,*rows[5],*folder,*page_label,*filter;
 static int speed=100, pitch, volume=4;
 static disc_hw_audio *dac;
 static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol,*key_label;
 static const char *error;
 static int bt_volume=4;
-enum { EXIT_APP, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+static bool exporting_started;
+static int shown_export_status=-1,shown_export_stage=-1;
+static unsigned shown_export_value;
+static char export_path[PATH_MAX];
+enum { EXIT_APP, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, SAVE, EXPORT_START, EXPORT_BACK, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
 static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
@@ -97,6 +102,7 @@ static void enable(int id,bool active){
 }
 static void refresh(void){
     enable(PLAY,files.count>0);
+    enable(SAVE,files.count>0&&(pitch||speed!=100));
     lv_obj_set_style_bg_color(buttons[OPEN],lv_color_hex(files.count?0x1e2b3e:0x65efca),0);
     lv_obj_set_style_text_color(lv_obj_get_child(buttons[OPEN],0),lv_color_hex(files.count?0x76f4d1:0x081721),0);
     enable(DOWN,pitch>-6); enable(UP,pitch<6);
@@ -106,7 +112,7 @@ static void refresh(void){
     lv_obj_set_style_bg_color(buttons[BT],lv_color_hex(wireless?0x126bc9:0x233147),0);
     enable(QUIETER,level>0); enable(LOUDER,level<10);
     enable(PREV,files.count-files.first>1); enable(NEXT,files.count-files.first>1);
-    static const char *states[]={"Ready","Opening","Playing","Finished","Decoder unavailable","Unsupported or unreadable","Output error"};
+    static const char *states[]={"Ready","Opening","Playing","Finished","Decoder unavailable","Unsupported or unreadable","Output error","Exporting","Saved","Export failed","Export cancelled"};
     music_status st=music_get_status();
     lv_label_set_text(state,error ? error : !files.count ? "Tap Open to choose a track" : states[st]);
     lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_STOP "  Stop":LV_SYMBOL_PLAY "  Play");
@@ -197,11 +203,59 @@ static bool choose(int id){
     return false;
 }
 
+static void refresh_export(void){
+    if(lv_scr_act()!=export_screen)return;
+    music_status st=music_get_status();
+    if(!exporting_started){
+        lv_label_set_text(export_progress_label,"High quality MP3");
+        lv_label_set_text(export_start_label,"Save");
+        lv_label_set_text(export_back_label,"Back");
+        enable(EXPORT_START,true);
+        shown_export_status=shown_export_stage=-1;
+        return;
+    }
+    int stage;unsigned value;music_export_progress(&stage,&value);
+    if(shown_export_status==(int)st&&shown_export_stage==stage&&shown_export_value==value)return;
+    shown_export_status=st;shown_export_stage=stage;shown_export_value=value;
+    if(st==MUSIC_EXPORTING){
+        if(stage==HQ_ENCODE)lv_label_set_text_fmt(export_progress_label,"Encoding: %u%%",value);
+        else lv_label_set_text_fmt(export_progress_label,"Rendering: %u:%02u",value/60,value%60);
+        lv_label_set_text(export_start_label,"Working...");
+        if(strcmp(lv_label_get_text(export_back_label),"Cancelling..."))lv_label_set_text(export_back_label,"Cancel");
+    }else{
+        static const char *errs[]={"Saved","Cancelled","File already exists","Card write failed","Decoder failed","Unsupported sample rate","MP3 encoder unavailable","Not enough memory","Invalid settings","HQ engine unavailable"};
+        int code=music_export_result();
+        lv_label_set_text(export_progress_label,st==MUSIC_EXPORTED?"Saved successfully":st==MUSIC_EXPORT_CANCELLED?"Cancelled - original kept":code>=0&&code<10?errs[code]:"Export failed");
+        lv_label_set_text(export_start_label,st==MUSIC_EXPORTED?"Saved":"Finished");
+        lv_label_set_text(export_back_label,"Done");
+    }
+    enable(EXPORT_START,false);
+}
 static void clicked(lv_event_t *ev){
     int id=(intptr_t)lv_event_get_user_data(ev);
     static const unsigned levels[]={255,100,92,84,76,68,60,52,44,36,28};
     if(id>=ROW && dragging)return;
     if(id==PLAY && !files.count) return;
+    if(id==SAVE){
+        if(!files.count||(!pitch&&speed==100))return;
+        if(hq_export_path(files.entries[index_now].path,pitch,speed,export_path,sizeof export_path)!=HQ_OK){error="Name too long";refresh();return;}
+        exporting_started=false;
+        const char *basename=strrchr(export_path,'/');lv_label_set_text(export_name,basename?basename+1:export_path);
+        lv_label_set_text_fmt(export_detail,"Pitch %+d  |  Speed %d%%",pitch,speed);
+        lv_scr_load(export_screen);refresh_export();return;
+    }
+    if(id==EXPORT_START){
+        if(!exporting_started&&files.count){
+            exporting_started=true;error=NULL;
+            if(music_export(files.entries[index_now].path,pitch,speed))error="Export start failed";
+            refresh_export();
+        }
+        return;
+    }
+    if(id==EXPORT_BACK){
+        if(exporting_started&&music_get_status()==MUSIC_EXPORTING){music_cancel_export();lv_label_set_text(export_back_label,"Cancelling...");return;}
+        lv_scr_load(player);refresh();return;
+    }
     if(id>=OPEN){
         if(!choose(id)) return;
         id=PLAY;
@@ -286,7 +340,7 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
     lv_obj_t *l=lv_label_create(parent);
     lv_label_set_text(l,caption);
     bool center=id==RESET||id==NORMAL;
-    lv_obj_set_style_text_font(l,center?&lv_font_montserrat_24:h==14||id==FILTER?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
+    lv_obj_set_style_text_font(l,center?&lv_font_montserrat_24:h==14||id==FILTER||id==SAVE||id==OPEN||id==EXIT_APP?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
     unsigned fg=id==PLAY?0x081721:id==RESET||id==DOWN||id==UP||id==OPEN?0x76f4d1:
         id==NORMAL||id==SLOW||id==FAST?0xd2baff:h==14?0xaac2dc:0xf5f8ff;
     lv_obj_set_style_text_color(l,lv_color_hex(fg),0);
@@ -306,9 +360,10 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
 static void build_ui(void){
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x0b1220),0);
     lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);
-    item("Exit",-69,-130,62,42,EXIT_APP);
-    item(LV_SYMBOL_BLUETOOTH,-7,-130,50,42,BT);
-    item("Open",61,-130,74,42,OPEN);
+    item("Exit",-78,-130,49,37,EXIT_APP);
+    item(LV_SYMBOL_BLUETOOTH,-26,-130,47,37,BT);
+    item("Open",26,-130,49,37,OPEN);
+    item("Save",78,-130,49,37,SAVE);
     track=item("Trainer",0,-95,0,20,-1);
     names14=lv_font_montserrat_14; names14.fallback=&hebrew_14;
     names20=lv_font_montserrat_20; names20.fallback=&hebrew_20;
@@ -332,6 +387,20 @@ static void build_ui(void){
     vol=item("",0,130,0,20,-1);
     item(LV_SYMBOL_PLUS,65,130,46,44,LOUDER);
     player=lv_scr_act();
+    export_screen=lv_obj_create(NULL);
+    lv_scr_load(export_screen);
+    lv_obj_clear_flag(export_screen,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(export_screen,lv_color_hex(0x0b1220),0);
+    item("Save transposed MP3",0,-99,0,20,-1);
+    export_name=item("",0,-53,0,20,-1);
+    filename_style(export_name,&names20);
+    lv_obj_set_width(export_name,260);
+    lv_label_set_long_mode(export_name,LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(export_name,LV_TEXT_ALIGN_CENTER,0);
+    export_detail=item("",0,-10,0,14,-1);
+    export_progress_label=item("",0,35,0,14,-1);
+    export_start_label=item("Save",0,79,144,45,EXPORT_START);
+    export_back_label=item("Back",0,129,145,40,EXPORT_BACK);
     picker=lv_obj_create(NULL);
     lv_scr_load(picker);
     lv_obj_clear_flag(picker,LV_OBJ_FLAG_SCROLLABLE);
@@ -434,12 +503,13 @@ int main(void){
         unsigned current=audio_out_route_version();
         if(current!=route){
             route=current;
-            music_stop();
+            if(music_get_status()!=MUSIC_EXPORTING)music_stop();
             refresh();
         }
         music_status st=music_get_status();
         int key=music_get_key();
         if(last!=st||last_key!=key){last=st;last_key=key;refresh();}
+        if(lv_scr_act()==export_screen)refresh_export();
         lv_timer_handler();
         usleep(5000);
     }

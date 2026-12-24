@@ -1,6 +1,6 @@
 # Building and testing the DISC apps
 
-Use an x86-64 Linux machine or WSL2. Keep both checkouts on a Linux filesystem so that the cross-compiler keeps its executable permissions. You need Git, Bash, GNU Make, GCC, binutils, Python 3 and Zip.
+Use an x86-64 Linux machine or WSL2. Keep both checkouts on a Linux filesystem so that the cross-compiler keeps its executable permissions. You need Git, Bash, GNU Make, GCC/G++, binutils, Python 3, Zip, curl and dpkg-deb. Trainer export host tests also use FFmpeg and the host LAME shared library (e.g. `libmp3lame0` on Debian/Ubuntu).
 
 ## Set up the SDK
 
@@ -28,6 +28,8 @@ VERIFY=1 ./scripts/build.sh
 
 Builds use fresh subdirectories under `dist/` and leave the SDK unchanged. Each ZIP in `dist/` contains a complete card-ready app. The build script never overwrites published packages. Verification checks package contents independently of ZIP timestamps.
 
+Trainer additionally prepares pinned Debian cross C++ compiler headers and LAME, plus the exact V2.73 runtime libraries for link compatibility; see `scripts/prepare-export-deps.sh`. The runtime libraries are not bundled. Set `DISC_ROOTFS` to an extracted V2.73 root filesystem to use its libraries rather than downloading them. The dependency cache defaults to `dist/export-deps`; override with `EXPORT_DEPS`.
+
 For byte-for-byte verification, use the pinned toolchain with the SDK checkout at `/tmp/sdk` and set `SDK_ROOT=/tmp/sdk`. The linker embeds the absolute path to `crt1.o` in the executable, so the same SDK at another location can produce a different build ID.
 
 ## Test
@@ -52,6 +54,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Files | Copy, move, rename, interrupted reads, cancellation, folder boundaries, UTF-8 pagination, keyboard input, scrolling, delete confirmation, replaced items, nonempty folders, PNG, progressive JPEG, BMP, GIF, transparency, scaling and invalid images |
 | Recorder | Simulated Bluetooth discovery and pairing, HFP and HSP microphone filtering, touch controls, fragmented samples, WAV rate and pitch, headset replay and reconnection, confirmed deletion, older memo conversion, storage failures, disconnects and timeouts |
 | Toolbox | All 732 keyboard chord/inversion combinations, complete guitar shape pitch classes, exact reverse chord lookup, reference frequency, metronome sample clock, screen navigation and touch input |
+| Trainer MP3 export | Output naming, duration, pitch and stereo, 320 kbps encoding, unsupported rates, cancellation, error handling and no overwrite |
 | Trainer key detection | All 24 isolated major/minor reference triads, silence and key transposition |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
@@ -71,7 +74,8 @@ Use a backed-up card and start at low volume. These checks require physical hard
 
 8. In Recorder, connect an HFP headset, speak for ten seconds and tap **Stop & save → Play**. Check voice pitch and duration. Choose **Delete → Keep** and **Record again**. Save a second memo and confirm its deletion. Verify that the first memo still plays at normal speed in the DISC file browser. Test headset disconnection and reconnection during review. If an old Recorder WAV is available, use **Old WAVs → Convert** and compare the copy with the original.
 
-9. In Toolbox, check reference pitches against an instrument, metronome timing, all five screens, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate.
+9. In Toolbox, check reference pitches against an instrument, metronome timing, all five screens, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate. In Toolbox test each guitar/violin string, all chromatic selectors, octave and volume buttons.
+10. In Trainer, export a disposable +2/75% example. Confirm the file is named correctly and the original remains unchanged. Play the exported MP3 in the stock player; compare its duration and pitch. Test cancellation, insufficient space and duplicate export.
 
 ## Update downloads
 

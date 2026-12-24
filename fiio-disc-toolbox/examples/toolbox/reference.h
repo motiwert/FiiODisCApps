@@ -17,6 +17,11 @@ typedef struct{
     float phase[8],gain;
 } Voice;
 static float wave[TABLE+1];
+/* Same DAC range as Trainer; digital reference level has headroom. */
+static inline unsigned reference_attenuation(int level){
+    static const unsigned levels[]={255,100,92,84,76,68,60,52,44,36,28};
+    return levels[level<0?0:level>10?10:level];
+}
 static inline void reference_init(void){
     for(int i=0;i<=TABLE;++i)wave[i]=sinf(2.f*(float)M_PI*i/TABLE);
 }
@@ -64,7 +69,7 @@ static inline void render_reference(Voice *v,const Command *c,int32_t pcm[BLOCK*
             value/=(float)(end-start);
         }
         v->gain+=(target-v->gain)*.005f;
-        pcm[i*2]=pcm[i*2+1]=(int32_t)(value*v->gain*(c->volume/10.f)*536870912.f);
+        pcm[i*2]=pcm[i*2+1]=(int32_t)(value*v->gain*(c->volume>0?1717986918.f:0.f));
     }
 }
 #endif

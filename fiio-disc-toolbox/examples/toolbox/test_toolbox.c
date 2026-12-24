@@ -42,6 +42,13 @@ int main(void){
         for(int i=0;i<BLOCK;++i){int32_t x=pcm[2*i];assert(x==pcm[2*i+1]);if(last<0&&x>=0)++crossings;last=x;}
     }
     assert(crossings>=437&&crossings<=440);
+    assert(reference_attenuation(0)==255&&reference_attenuation(10)==28);
+    for(int i=1;i<=10;++i)assert(reference_attenuation(i)<reference_attenuation(i-1));
+    c.volume=10;
+    int32_t peak=0;
+    for(int i=0;i<20;++i){render_reference(&v,&c,pcm);for(int j=0;j<BLOCK*2;j++)if(pcm[j]>peak)peak=pcm[j];}
+    assert(peak>1500000000&&peak<INT32_MAX);
+    c.volume=0;render_reference(&v,&c,pcm);for(int i=0;i<BLOCK*2;++i)assert(!pcm[i]);c.volume=2;
     c.mode=METRO;c.serial++;c.bpm=120;c.beats=4;c.sub=2;
     for(int i=0;i<750;++i)render_reference(&v,&c,pcm);
     assert(v.current_tick==16&&v.bars==1);

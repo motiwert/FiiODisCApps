@@ -37,7 +37,14 @@ LDFLAGS += -no-pie -Wl,--dynamic-linker=$(DYNAMIC_LINKER)
 
 TARGET := build/trainer
 PACKAGE_DIR := build/tfcard/apps/trainer
-OBJECTS := build/radio_ui.o build/hebrew_14.o build/hebrew_20.o build/main.o build/music.o build/audio_out.o build/fbdev.o build/evdev.o
+EXPORT_DEPS ?= ../../../../dist/export-deps
+CXX_EXTRA := $(EXPORT_DEPS)/toolchain/usr
+CXX_LIB := $(EXPORT_DEPS)/runtime/libstdc++.so.6
+GCC_RUNTIME := $(EXPORT_DEPS)/runtime/libgcc_s.so.1
+CXX_FLAGS := -B$(CXX_EXTRA)/lib/gcc-cross/mipsel-linux-gnu/8/ -isystem $(CXX_EXTRA)/mipsel-linux-gnu/include/c++/8 -isystem $(CXX_EXTRA)/mipsel-linux-gnu/include/c++/8/mipsel-linux-gnu
+LAME_LIB := $(EXPORT_DEPS)/libmp3lame.so.0
+HQ_LIB := build/libtrainerhq.so
+OBJECTS := build/export_path.o build/export_loader.o build/radio_ui.o build/hebrew_14.o build/hebrew_20.o build/main.o build/music.o build/audio_out.o build/fbdev.o build/evdev.o
 
 DISC_HW_LIB := $(DISC_HW)/lib/libdisc_hw.so.1
 TINYALSA_LIB := $(TINYALSA)/lib/libtinyalsa.so
@@ -45,12 +52,14 @@ LIBS := $(LVGL)/lib/liblvgl.a $(FREETYPE)/lib/libfreetype.a $(DISC_HW_LIB) $(TIN
 
 .PHONY: all package clean
 
-all: $(TARGET)
+all: $(TARGET) $(HQ_LIB)
 
-package: $(TARGET) app.json icon.png
+package: $(TARGET) $(HQ_LIB) app.json icon.png $(LAME_LIB)
 	mkdir -p $(PACKAGE_DIR)
 	install -m 0755 $(TARGET) $(PACKAGE_DIR)/trainer
 	install -m 0755 $(DISC_HW_LIB) $(PACKAGE_DIR)/libdisc_hw.so.1
+	install -m 0755 $(LAME_LIB) $(PACKAGE_DIR)/libmp3lame.so.0
+	install -m 0755 $(HQ_LIB) $(PACKAGE_DIR)/libtrainerhq.so
 	install -m 0644 app.json $(PACKAGE_DIR)/app.json
 	install -m 0644 disc-demo.sh $(PACKAGE_DIR)/disc-demo.sh
 	install -m 0644 icon.png $(PACKAGE_DIR)/icon.png
@@ -59,6 +68,15 @@ package: $(TARGET) app.json icon.png
 
 $(TARGET): $(OBJECTS) $(LIBS) Makefile
 	$(CC) $(LDFLAGS) -Wl,-rpath,'$$ORIGIN' $(OBJECTS) $(LIBS) $(LDLIBS) -o $@
+
+$(HQ_LIB): build/export_hq.o build/export_path_pic.o $(CXX_LIB) $(GCC_RUNTIME) Makefile
+	$(CC) -shared -Wl,-soname,libtrainerhq.so -Wl,-rpath,'$$ORIGIN' -Wl,--no-undefined build/export_hq.o build/export_path_pic.o $(CXX_LIB) $(GCC_RUNTIME) -ldl -lm -pthread -o $@
+
+build/export_hq.o: export_hq.cpp $(CXX_LIB) | build
+	$(CC) $(CPPFLAGS) $(CXX_FLAGS) -std=c++11 -O2 -fPIC -fexceptions -pthread -MMD -MP -c $< -o $@
+
+build/export_path_pic.o: export_path.c | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fPIC -c $< -o $@
 
 build/%.o: %.c | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
@@ -75,4 +93,4 @@ build:
 clean:
 	rm -rf build
 
--include $(OBJECTS:.o=.d)
+-include $(OBJECTS:.o=.d) build/export_hq.d build/export_path_pic.d

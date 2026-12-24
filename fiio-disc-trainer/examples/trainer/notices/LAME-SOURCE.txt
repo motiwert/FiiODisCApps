@@ -1,0 +1,10 @@
+Trainer uses a replaceable shared library, libmp3lame.so.0, from LAME 3.100 (LGPL; see LAME-LGPL.txt).
+Corresponding source code (upstream source archive without audio test fixtures):
+https://github.com/motiwert/FiiODisCApps/tree/main/fiio-disc-trainer/examples/trainer/vendor
+The build script scripts/prepare-export-deps.sh shows exactly how the library is compiled for DISC.
+The source is from https://deb.debian.org/debian/pool/main/l/lame/lame_3.100.orig.tar.gz.
+The original software and library are not modified. Replace libmp3lame.so.0 with an ABI-compatible version if desired.
+The application's pitch engine uses Signalsmith Stretch and Signalsmith Linear, MIT, bundled license files.
+The export plugin uses the firmware-provided libstdc++.so.6 and libgcc_s.so.1 (GCC Runtime Library Exception):
+https://www.gnu.org/licenses/gcc-exception-3.1.html
+The matching source is available in Debian's archive, gcc-8-cross and gcc-8 source packages.

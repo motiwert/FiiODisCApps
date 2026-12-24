@@ -2,6 +2,7 @@
 #include "fiio_decoder.h"
 #include "music.h"
 #include "audio_out.h"
+#include "export_hq.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -34,6 +35,8 @@ typedef struct {
 
 typedef struct {
     disc_hw_audio *audio;
+    bool exporting;
+    int pitch,tempo;
     char path[];
 } music_request;
 
@@ -41,6 +44,8 @@ static pthread_t worker;
 static bool worker_started;
 static atomic_bool stop_requested;
 static atomic_int status;
+static atomic_uint export_progress_word;
+static atomic_int export_result;
 static atomic_uint attenuation = 72;   // DAC 默认衰减，等待应用写入当前音量
 
 static bool load_decoder(decoder_api *decoder)
@@ -213,6 +218,46 @@ static music_status play_track(const decoder_api *decoder, music_request *reques
     return final_status;
 }
 
+typedef struct {const decoder_api *decoder;int handle;} export_context;
+static int export_read(void *context,int32_t *pcm,unsigned capacity){
+    export_context *c=context;
+    for(int retries=0;retries<=20&&!atomic_load(&stop_requested);++retries){
+        int bytes=c->decoder->read(c->handle,(char *)pcm,capacity*8);
+        if(bytes==DECODE_EOF)return 0;
+        if(bytes==0){usleep(5000);continue;}
+        if(bytes<0||bytes%8||(unsigned)bytes>capacity*8)return -1;
+        return bytes/8;
+    }
+    return -1;
+}
+static int export_cancel(void *unused){(void)unused;return atomic_load(&stop_requested);}
+static void export_progress(void *unused,int stage,unsigned value){
+    (void)unused;atomic_store(&export_progress_word,((unsigned)stage<<28)|(value&0x0fffffff));
+}
+void music_export_progress(int *stage,unsigned *value){
+    unsigned word=atomic_load(&export_progress_word);*stage=word>>28;*value=word&0x0fffffff;
+}
+int music_export_result(void){return atomic_load(&export_result);}
+void music_cancel_export(void){if(music_get_status()==MUSIC_EXPORTING)atomic_store(&stop_requested,true);}
+static music_status export_track(const decoder_api *decoder,music_request *request){
+    struct MediaInfo *info=NULL;
+    int result=decoder->info(request->path,&info);
+    int rate=result>0&&info?info->sampleRate:0;
+    int channels=result>0&&info?info->channels:0;
+    free_media_info(info);
+    int final=HQ_DECODE;
+    if(rate>0&&(channels==1||channels==2)){
+        int handle=decoder->open(request->path,NULL,NULL,0);
+        if(handle>=0){
+            export_context context={decoder,handle};
+            final=hq_export_mp3(request->path,rate,request->pitch,request->tempo,export_read,export_cancel,export_progress,&context);
+            decoder->close(handle);
+        }
+    }
+    atomic_store(&export_result,final);
+    return final==HQ_OK?MUSIC_EXPORTED:final==HQ_CANCELLED?MUSIC_EXPORT_CANCELLED:MUSIC_EXPORT_FAILED;
+}
+
 static void *play_worker(void *argument)
 {
     music_request *request = argument;
@@ -220,13 +265,17 @@ static void *play_worker(void *argument)
     music_status final_status = MUSIC_DECODER_UNAVAILABLE;
     if (load_decoder(&decoder)) {
         decoder.init();
-        final_status = play_track(&decoder, request);
+        final_status = request->exporting?export_track(&decoder,request):play_track(&decoder, request);
         decoder.shutdown();
     }
     if (decoder.library)
         dlclose(decoder.library);
+    bool exporting=request->exporting;
     free(request);
-    atomic_store(&status, atomic_load(&stop_requested) ? MUSIC_STOPPED : final_status);
+    if(exporting&&final_status==MUSIC_DECODER_UNAVAILABLE){
+        atomic_store(&export_result,HQ_DECODE);final_status=MUSIC_EXPORT_FAILED;
+    }
+    atomic_store(&status, !exporting&&atomic_load(&stop_requested) ? MUSIC_STOPPED : final_status);
     return NULL;
 }
 
@@ -238,6 +287,7 @@ int music_play(disc_hw_audio *audio, const char *path)
     if (!request)
         return -ENOMEM;
     request->audio = audio;
+    request->exporting=false;
     strcpy(request->path, path);
 
     atomic_store(&stop_requested, false);
@@ -252,6 +302,18 @@ int music_play(disc_hw_audio *audio, const char *path)
     return 0;
 }
 
+int music_export(const char *path,int pitch,int tempo){
+    music_stop();
+    music_request *request=malloc(sizeof(*request)+strlen(path)+1);
+    if(!request)return -ENOMEM;
+    request->audio=NULL;request->exporting=true;request->pitch=pitch;request->tempo=tempo;
+    strcpy(request->path,path);
+    atomic_store(&stop_requested,false);atomic_store(&export_progress_word,0);
+    atomic_store(&export_result,HQ_OK);atomic_store(&status,MUSIC_EXPORTING);
+    int result=pthread_create(&worker,NULL,play_worker,request);
+    if(result){free(request);atomic_store(&export_result,HQ_MEMORY);atomic_store(&status,MUSIC_EXPORT_FAILED);return -result;}
+    worker_started=true;return 0;
+}
 void music_stop(void)
 {
     if (worker_started) {
