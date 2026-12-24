@@ -56,6 +56,17 @@ static uint32_t operation_at;
 static char line[768];
 static size_t line_length;
 static bool invalid_line;
+static radio_mic_result mic_callback;
+static void *mic_context;
+static void mic_result(const char *path,unsigned rate,const char *error){
+    radio_mic_result callback=mic_callback;void *context=mic_context;
+    mic_callback=NULL;mic_context=NULL;
+    if(callback)callback(path,rate,error,context);
+}
+void radio_ui_cancel_mic(void){mic_callback=NULL;mic_context=NULL;}
+const char *radio_ui_connected_address(void){
+    return child_pid&&child_bluetooth&&!stopping&&connected[0]?connected:NULL;
+}
 
 static const char *password_lower_keys[] = {
     "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
@@ -153,6 +164,15 @@ static bool send_command(const char *command, const radio_entry *entry, const ch
         return false;
     }
     set_busy(true);
+    return true;
+}
+
+bool radio_ui_request_mic(radio_mic_result callback,void *context){
+    const char *address=radio_ui_connected_address();
+    if(!address||busy||!callback)return false;
+    radio_entry entry={0};strcpy(entry.address,address);
+    if(!send_command("mic",&entry,NULL))return false;
+    mic_callback=callback;mic_context=context;
     return true;
 }
 
@@ -386,11 +406,22 @@ static void handle_line(void)
         if (*payload && !valid_address(payload))
             return;
         strcpy(connected, payload);
+        if(!connected[0])mic_result(NULL,0,"Bluetooth not connected");
         // 曲目和敲击音效按这个地址打开 BlueALSA 的 a2dp PCM。
         remember(connected);
         audio_out_set_bluetooth(connected);
         for (size_t index = 0; index < entry_count; ++index)
             show_entry_state(&entries[index]);
+    } else if (strcmp(line, "MIC") == 0) {
+        char *rate=strchr(payload,'\t');
+        if(rate){
+            *rate++=0;
+            if(!strcmp(rate,"8000")||!strcmp(rate,"16000"))
+                mic_result(payload,(unsigned)atoi(rate),NULL);
+            else mic_result(NULL,0,"Unsupported microphone rate");
+        }else mic_result(NULL,0,"Invalid microphone response");
+    } else if (strcmp(line, "MIC_ERROR") == 0) {
+        mic_result(NULL,0,payload);
     } else if (strcmp(line, "PAIRED") == 0) {
         for (size_t index = 0; index < entry_count; ++index) {
             if (strcmp(entries[index].address, payload) == 0) {
@@ -406,6 +437,7 @@ static void handle_line(void)
         lv_label_set_text(status, payload);
     } else if (strcmp(line, "DONE") == 0) {
         set_busy(false);
+        if(mic_callback)mic_result(NULL,0,"No microphone response");
     }
 }
 
@@ -440,6 +472,7 @@ void radio_ui_poll(void)
         kill(-child_pid, SIGKILL);
     } else if (!stopping && busy && elapsed >= RADIO_TIMEOUT_MS) {
         timed_out = true;
+        mic_result(NULL,0,"Bluetooth operation timed out");
         stop_radio("Wireless operation timed out");
     }
 
@@ -451,6 +484,7 @@ void radio_ui_poll(void)
     channel = -1;
     child_pid = 0;
     connected[0] = '\0';
+    mic_result(NULL,0,"Bluetooth not connected");
     audio_out_set_bluetooth(NULL);
     clear_rows();
     set_busy(false);
@@ -691,15 +725,15 @@ void radio_ui_open(lv_obj_t *parent, const lv_font_t *font, bool bluetooth)
     // 同一模式的脚本还在跑时保留列表、开关和状态，刷新交给顶部按钮。
 }
 
-void radio_ui_suspend(void)
+static void radio_ui_suspend(void)
 {
     if(last_device[0])remember(last_device);
+    radio_ui_cancel_mic();
     reopen_pending = false;
     audio_out_set_bluetooth(NULL);
     stop_radio("Turning off...");
 }
 
-bool radio_ui_running(void) { return child_pid != 0; }
 
 void radio_ui_close(void)
 {

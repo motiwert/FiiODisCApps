@@ -124,14 +124,13 @@ enum { HOME, METRONOME, WHISTLE, SCALES, CHORDS, FIFTHS, FINDER, WHISTLE_SETTING
 enum { BACK=1, EXIT_APP, VOLUME_DOWN, VOLUME_UP, BPM_DOWN, BPM_UP, TAP, METER, SUBDIVISION, RAMP,
        PLAY_SOUND, INSTRUMENT, NOTE_DOWN, NOTE_UP, CAL_DOWN, CAL_UP,TIMBRE,
        ROOT_DOWN,ROOT_UP,TYPE_DOWN,TYPE_UP,VIEW,INVERSION,VOICING,DIRECTION,
-       FIND, CLEAR, WHISTLE_OPTIONS, OCT_DOWN, OCT_UP, BT_OUTPUT, MIC_SCAN, MIC_PAUSE_RESUME, MIC_PREV, MIC_NEXT, MIC_MODE, PRESET_BASE=70, STRING_BASE=80, CHROMATIC_BASE=90, CIRCLE_BASE=110, NOTE_BASE=200, HOME_BASE=300, MIC_DEVICE_BASE=400 };
+       FIND, CLEAR, WHISTLE_OPTIONS, OCT_DOWN, OCT_UP, BT_OUTPUT, MIC_PAUSE_RESUME, MIC_MODE, PRESET_BASE=70, STRING_BASE=80, CHROMATIC_BASE=90, CIRCLE_BASE=110, NOTE_BASE=200, HOME_BASE=300 };
 static const unsigned bg=0x0d1727, panel=0x20344b, mint=0x79ebd0, gold=0xffc27c, white=0xf0f6ff, muted=0xa1b9ce;
 static lv_obj_t *screen,*toolbox_screen,*audio_label,*header_label,*tune_note,*tune_hz,*tune_cents,*tune_pointer,*tune_status;
 static bool rebuild;
 static int page=HOME,volume=2,bt_volume=2,bpm=100,beats=4,sub=1,ramp=0;
-static MicSession mic={.radio={0,-1},.voice={0,-1}};
-static unsigned mic_page,mic_mode,shown_mic_revision,shown_measurement;
-static bool waiting_for_radio;
+static MicSession mic={.voice={0,-1}};
+static unsigned mic_mode,shown_mic_revision,shown_measurement;
 static int *active_volume(void){return audio_out_bluetooth_active()?&bt_volume:&volume;}
 static uint32_t tap_time;
 static int tap_count,tap_sum;
@@ -193,15 +192,24 @@ static void audio_update(void){
     if(c.mode==QUIET){playing=false;stop_sound();return;}
     play_command(c);
 }
+static void tuner_mic_result(const char *path,unsigned rate,const char *error,void *context){
+    MicSession *session=context;
+    if(page!=TUNER||session!=&mic)return;
+    mic_open_result(session,path,rate,error,monotonic_ms());
+    rebuild=true;
+}
+static void begin_tuner(void){
+    const char *address=radio_ui_connected_address();
+    if(mic_begin(&mic,address)&&!radio_ui_request_mic(tuner_mic_result,&mic))
+        mic_error(&mic,"Bluetooth busy or disconnected");
+    rebuild=true;
+}
 static void switch_page(int next){
     playing=false;stop_sound();
-    if(page==TUNER&&next!=TUNER){mic_close(&mic);waiting_for_radio=false;}
-    if(next==TUNER&&page!=TUNER){
-        radio_ui_suspend();
-        waiting_for_radio=radio_ui_running();
-        mic_page=0;mic_mode=0;
-    }
-    page=next;tap_count=tap_sum=0;rebuild=true;
+    int old=page;page=next;
+    if(old==TUNER&&next!=TUNER){radio_ui_cancel_mic();mic_close(&mic);}
+    if(next==TUNER&&old!=TUNER){mic_mode=0;begin_tuner();}
+    tap_count=tap_sum=0;rebuild=true;
 }
 static void compute_shapes(void){
     shape_count=guitar_shapes(root,&chords[chord_type],inversion,shapes);
@@ -209,7 +217,6 @@ static void compute_shapes(void){
 }
 static void on_click(lv_event_t *e){
     int id=(intptr_t)lv_event_get_user_data(e);
-    if(id>=MIC_DEVICE_BASE){mic_choose(&mic,(unsigned)(id-MIC_DEVICE_BASE),monotonic_ms());rebuild=true;return;}
     if(id>=HOME_BASE){switch_page(id-HOME_BASE);return;}
     if(id>=NOTE_BASE){selected_mask^=1u<<(id-NOTE_BASE);rebuild=true;return;}
     if(id>=CIRCLE_BASE){circle=id-CIRCLE_BASE;rebuild=true;return;}
@@ -219,17 +226,13 @@ static void on_click(lv_event_t *e){
     switch(id){
     case EXIT_APP:done=1;return;
     case BT_OUTPUT:
+        if(page==TUNER)switch_page(HOME);
         playing=false;stop_sound();
         radio_ui_open(toolbox_screen,&lv_font_montserrat_20,true);return;
-    case MIC_SCAN:
-        if(!radio_ui_running()){mic_page=0;mic_scan(&mic,monotonic_ms());}
-        rebuild=true;return;
     case MIC_PAUSE_RESUME:
         if(mic.state==MIC_LISTENING)mic_pause(&mic);
-        else if(mic.state==MIC_READY)mic_listen(&mic,monotonic_ms());
+        else if(mic.state==MIC_READY)begin_tuner();
         rebuild=true;return;
-    case MIC_PREV:if(mic_page)--mic_page;rebuild=true;return;
-    case MIC_NEXT:if((mic_page+1)*3<mic.total)++mic_page;rebuild=true;return;
     case MIC_MODE:mic_mode=(mic_mode+1)%3;rebuild=true;return;
     case BACK:if(page==WHISTLE_SETTINGS){page=WHISTLE;rebuild=true;return;}switch_page(page==FINDER?CHORDS:HOME);return;
     case WHISTLE_OPTIONS:page=WHISTLE_SETTINGS;rebuild=true;return;
@@ -384,10 +387,6 @@ static void build_tuner(void){
     char s[48];snprintf(s,sizeof s,"A4 %d",a4);label_at(screen,s,37,-132,14,white);
     button_at("+",79,-132,32,34,CAL_UP,panel,20);
     label_at(screen,"BT tuner",0,-96,24,mint);
-    if(waiting_for_radio){
-        label_at(screen,"Switching Bluetooth mode",0,0,14,muted);
-        return;
-    }
     if(mic.state==MIC_LISTENING||mic.state==MIC_READY){
         const char *mode[]={"Chromatic","Guitar","Violin"};
         snprintf(s,sizeof s,"%s  >",mode[mic_mode]);button_at(s,0,-54,160,34,MIC_MODE,panel,14);
@@ -402,36 +401,18 @@ static void build_tuner(void){
         lv_obj_clear_flag(tune_pointer,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
         label_at(screen,"-50", -100,96,14,muted);label_at(screen,"0",0,96,14,muted);label_at(screen,"+50",100,96,14,muted);
         tune_status=label_at(screen,"Play one note",0,117,14,muted);
-        button_at(mic.state==MIC_LISTENING?"Pause":"Listen",-47,143,85,30,MIC_PAUSE_RESUME,mint,14);
-        button_at("Headsets",47,143,91,30,MIC_SCAN,panel,14);
+        button_at(mic.state==MIC_LISTENING?"Pause":"Listen",0,143,118,30,MIC_PAUSE_RESUME,mint,14);
         refresh_tuner();return;
     }
-    if(mic.state==MIC_DEVICES){
-        for(unsigned i=0;i<3&&mic_page*3+i<mic.total;++i){
-            unsigned n=mic_page*3+i;MicDevice *d=&mic.devices[n];
-            lv_obj_t *b=button_at(d->name,0,-45+45*(int)i,248,40,MIC_DEVICE_BASE+(int)n,d->known?panel:0x30465e,14);
-            lv_obj_t *l=lv_obj_get_child(b,0);
-            lv_obj_set_width(l,232);lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-        }
-        snprintf(s,sizeof s,"%u / %u",mic_page+1,(mic.total+2)/3);
-        button_at("<",-80,94,52,34,MIC_PREV,panel,20);label_at(screen,s,0,94,14,muted);
-        button_at(">",80,94,52,34,MIC_NEXT,panel,20);
-        button_at("Scan again",0,132,145,35,MIC_SCAN,mint,14);return;
-    }
-    if(mic.state==MIC_SCANNING||mic.state==MIC_CONNECTING){
+    if(mic.state==MIC_CONNECTING){
         lv_obj_t *l=label_at(screen,mic.message,0,-5,20,white);
         lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-        label_at(screen,"Put headset in pairing mode",0,55,14,muted);return;
+        label_at(screen,"Using connected headset",0,55,14,muted);return;
     }
-    if(mic.state==MIC_ERROR){
-        lv_obj_t *l=label_at(screen,mic.message,0,-5,20,gold);
-        lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-    }else{
-        label_at(screen,"Headset microphone",0,-23,20,white);
-        label_at(screen,"Play one note near the mic",0,19,14,muted);
-        label_at(screen,"HFP / HSP - no recording",0,47,14,muted);
-    }
-    button_at(mic.state==MIC_ERROR?"Retry":"Find headset",0,104,190,43,MIC_SCAN,mint,20);
+    lv_obj_t *l=label_at(screen,mic.state==MIC_ERROR?mic.message:"Bluetooth not connected",0,-5,20,gold);
+    lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+    label_at(screen,"Connect a headset in Bluetooth",0,55,14,muted);
+    button_at("Bluetooth menu",0,104,190,43,BT_OUTPUT,mint,20);
 }
 static void build_ui(void){
     screen=lv_scr_act();if(!toolbox_screen)toolbox_screen=screen;
@@ -607,7 +588,11 @@ int main(void){
         unsigned new_route=audio_out_route_version();
         if(new_route!=route){route=new_route;playing=false;stop_sound();rebuild=true;}
         if(page==TUNER){
-            if(waiting_for_radio&&!radio_ui_running()){waiting_for_radio=false;rebuild=true;}
+            const char *address=radio_ui_connected_address();
+            if((mic.state==MIC_CONNECTING||mic.state==MIC_READY||mic.state==MIC_LISTENING)&&
+               (!address||strcasecmp(address,mic.address))){
+                radio_ui_cancel_mic();mic_error(&mic,"Bluetooth not connected");
+            }
             mic_poll(&mic,now);
             if(mic.revision!=shown_mic_revision){shown_mic_revision=mic.revision;rebuild=true;}
         }
@@ -622,6 +607,6 @@ int main(void){
     }
     result=0;
 cleanup:
-    stop_sound();mic_close(&mic);radio_ui_close();evdev_close();fbdev_exit();
+    stop_sound();radio_ui_cancel_mic();mic_close(&mic);radio_ui_close();evdev_close();fbdev_exit();
     ioctl(framebuffer,FBIOPAN_DISPLAY,&original);close(framebuffer);return result;
 }

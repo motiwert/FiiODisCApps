@@ -88,7 +88,7 @@ The DISC closes the stock Bluetooth connection when a third-party app starts. Tr
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
 4. Check for the Bluetooth indicator before playing. Use wired headphones for lower latency on Theremin and the Toolbox metronome.
 
-These apps remember their last connected device on a writable card. Trainer, Plasma and Theremin try to reconnect when launched; Toolbox reconnects when you open Bluetooth. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. This stops playback and temporarily switches the radio; reopen Bluetooth after tuning to reconnect for music output.
+These apps remember their last connected device on a writable card. Trainer, Plasma and Theremin try to reconnect when launched; Toolbox reconnects when you open Bluetooth. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. The tuner stops playback, reuses the headset already connected in the Toolbox Bluetooth menu, and opens only its voice microphone. If no headset is connected, use Bluetooth to connect one first. Back closes microphone capture without deliberately disconnecting the headset.
 
 ## Development and support
 

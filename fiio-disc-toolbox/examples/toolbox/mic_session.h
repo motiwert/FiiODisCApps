@@ -3,30 +3,25 @@
 #include <sys/types.h>
 #include "tuner.h"
 
-enum MicState { MIC_OFF, MIC_SCANNING, MIC_DEVICES, MIC_CONNECTING, MIC_READY, MIC_LISTENING, MIC_ERROR };
-typedef struct { char addr[18],name[112]; bool known; } MicDevice;
+enum MicState { MIC_OFF, MIC_CONNECTING, MIC_READY, MIC_LISTENING, MIC_ERROR };
 typedef struct { pid_t pid; int fd; } MicChild;
 typedef struct {
     enum MicState state;
-    MicChild radio,voice;
-    MicDevice devices[32],selected;
-    unsigned total,rate;
-    char message[112],path[128],line[512];
-    unsigned used;
-    bool overflow;
-    uint32_t operation_at,last_sample;
+    MicChild voice;
+    char address[18],message[112],path[128];
+    unsigned rate;
+    uint32_t last_sample;
     TunerStream stream;
     TunerPitch pitch;
     unsigned revision,measurement;
 } MicSession;
 
 void mic_init(MicSession *s);
-void mic_scan(MicSession *s,uint32_t now);
-void mic_choose(MicSession *s,unsigned index,uint32_t now);
+bool mic_begin(MicSession *s,const char *connected_address);
+void mic_open_result(MicSession *s,const char *path,unsigned rate,const char *error,uint32_t now);
 void mic_listen(MicSession *s,uint32_t now);
 void mic_pause(MicSession *s);
 void mic_close(MicSession *s);
+void mic_error(MicSession *s,const char *message);
 void mic_poll(MicSession *s,uint32_t now);
-/* Protocol feed is separated from transport for fragmented-line tests. */
-void mic_feed(MicSession *s,const char *data,size_t n,uint32_t now);
 #endif

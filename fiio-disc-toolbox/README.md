@@ -51,13 +51,13 @@ A2DP output has transport latency; wired audio is preferable for low-latency met
 
 ## BT tuner (headset microphone)
 
-1. Tap **BT tuner**. Toolbox stops any reference playback and releases the A2DP service.
-2. Tap **Find headset** and select a compatible headset in pairing mode. It must expose a mono S16_LE HFP/HSP microphone at 8 or 16 kHz. A2DP-only speakers will not work.
-3. Play one sustained note close to the headset mic. The display shows the note, measured frequency, signed cents and a visual flat/center/sharp meter. Within ±5 cents it shows **In tune**.
-4. Tap the mode button to cycle **Chromatic**, **Guitar**, and **Violin**. Guitar and violin modes target the nearest standard open string; chromatic mode targets the nearest semitone. Set A4 (415–466 Hz) with the top controls.
-5. **Pause** stops microphone capture; **Listen** resumes. **Headsets** returns to device search. **Back** closes the mic and releases Bluetooth. Open **Bluetooth** again if you want to return to A2DP playback.
+1. From the Toolbox home screen, open **Bluetooth**, connect your headset and wait for **Connected**. Tap Back.
+2. Open **BT tuner**. It reuses the connected headset and opens its HFP/HSP microphone automatically, without another scan or pairing. If no headset is connected, it displays **Bluetooth not connected** with a shortcut to the Bluetooth menu. A2DP-only speakers do not provide a microphone.
+3. Play one sustained note near the headset mic. The display shows the note, measured frequency, signed cents and a flat/center/sharp meter. Within ±5 cents it shows **In tune**.
+4. Tap the mode to cycle through Chromatic, Guitar and Violin. Guitar and violin modes target the nearest standard open string; chromatic targets the nearest semitone. Use the A4 minus/plus buttons to calibrate the reference (415–466 Hz).
+5. **Pause** stops microphone capture; **Listen** resumes on the same link. **Back** closes capture without deliberately disconnecting the headset. Playback stops while tuning; headset-specific profile compatibility needs physical testing.
 
-Pitch detection uses a locally computed YIN difference function with fractional-period refinement; the test range is approximately A1–E6 (55–1319 Hz) at 8 and 16 kHz. It is a monophonic tuner, not a chord detector. Headset noise suppression and restricted call-audio bandwidth may affect accuracy, especially for quiet, very low or very high notes. No microphone audio is saved, played back or transmitted elsewhere. The microphone mode and A2DP mode are deliberately not used simultaneously.
+The tuner accepts mono S16_LE HFP/HSP audio at 8 or 16 kHz and analyzes samples locally using YIN with fractional-period refinement (tested approximately A1–E6). It is a monophonic tuner. Headset noise suppression and call-audio bandwidth may affect accuracy; no microphone audio is saved, played back, or transmitted elsewhere.
 
 ## Source
 

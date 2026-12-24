@@ -1,26 +1,23 @@
 #!/bin/sh
-# This file runs in a fresh test directory. Load the functions, never the hardware entry point.
+# Test the existing Bluetooth helper without starting radio hardware.
 set -eu
-sed '/^main() {/,$d' "$1" > functions.sh
+sed '/^case "\$1" in bluetooth)/,$d' "$1" > functions.sh
 . ./functions.sh
-work=$PWD
-result=$work/result
-last=
+work_dir=$PWD
+result_file=$work_dir/result
 address=12:34:56:78:90:AB
+bt_link=$address
 devpath=/org/bluealsa/hci0/dev_12_34_56_78_90_AB
 rate=8000
 profile=hfpag
+connected=yes
+allow_profile=no
 bt() {
-    case "$1" in
-        info) printf 'Paired: yes\nConnected: yes\n' ;;
-        paired-devices) printf 'Device %s Studio Buds\n' "$address" ;;
-        devices) printf '\033[0mDevice %s Studio Buds\nDevice 00:11:22:33:44:55 Travel\n' "$address" ;;
-        *) exit 20 ;;
-    esac
+    [ "$1" = info ] && [ "$2" = "$address" ] || exit 20
+    printf 'Paired: yes\nConnected: %s\n' "$connected"
 }
 run() {
     case "$1 $2" in
-        "bluetoothctl --timeout") echo 'Discovery started' ;;
         "bluealsa-cli list-pcms")
             echo "/org/bluealsa/hci0/dev_00_11_22_33_44_55/hfpag/source"
             echo "$devpath/hfpag/sink"
@@ -28,25 +25,41 @@ run() {
         "bluealsa-cli info")
             [ "$3" = "$devpath/$profile/source" ] || exit 25
             printf 'Format: S16_LE\nChannels: 1\nSampling: %s Hz\n' "$rate" ;;
+        "dbus-send --system")
+            [ "$6" = "/org/bluez/hci0/dev_12_34_56_78_90_AB" ] || exit 26
+            [ "$7" = org.bluez.Device1.ConnectProfile ] || exit 27
+            echo "$8" >> profile-attempts
+            [ "$allow_profile" = yes ] || return 1
+            profile=hfpag ;;
         *) exit 21 ;;
     esac
 }
-scan > devices.txt
-[ "$(grep -c '^DEVICE' devices.txt)" -eq 2 ]
-grep -q 'paired.*Studio Buds' devices.txt
-grep -q 'new.*Travel' devices.txt
-connect "$address" > selected.txt
+sleep() { :; }
+: > profile-attempts
+bluetooth_mic > selected.txt
 grep -q "^MIC.*$devpath/hfpag/source.*8000$" selected.txt
+[ ! -s profile-attempts ]
 profile=hspag
-microphone "$address" > selected.txt
-grep -q "^MIC.*$devpath/hspag/source.*8000$" selected.txt
 rate=16000
-microphone "$address" > selected.txt
+bluetooth_mic > selected.txt
 grep -q "^MIC.*$devpath/hspag/source.*16000$" selected.txt
-rate=44100
-if microphone "$address"; then exit 22; fi
+[ ! -s profile-attempts ]
 profile=a2dpsnk
-rate=8000
-if microphone "$address"; then exit 23; fi
-if (connect "invalid") >/dev/null; then exit 24; fi
-echo 'Toolbox: headset discovery, HFP/HSP source and PCM format checks passed'
+allow_profile=yes
+bluetooth_mic > selected.txt
+grep -q "^MIC.*$devpath/hfpag/source.*16000$" selected.txt
+grep -q 'string:0000111e-' profile-attempts
+rate=44100
+allow_profile=no
+bluetooth_mic > selected.txt
+grep -q '^MIC_ERROR.*No compatible headset mic' selected.txt
+: > profile-attempts
+address=00:11:22:33:44:55
+bluetooth_mic > selected.txt
+grep -q '^MIC_ERROR.*Bluetooth not connected' selected.txt
+address=$bt_link
+connected=no
+bluetooth_mic > selected.txt
+grep -q '^MIC_ERROR.*Bluetooth not connected' selected.txt
+[ -z "$bt_link" ] && [ ! -s profile-attempts ]
+echo 'Toolbox: reuse connected headset, voice-profile negotiation without discovery, PCM validation and disconnected cases passed'

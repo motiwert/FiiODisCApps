@@ -15,10 +15,14 @@ void audio_out_bt_level(unsigned l){assert(l<=10);}
 unsigned int audio_out_route_version(void){return 0;}
 bool radio_restore(int *level){(void)level;return false;}
 void radio_ui_open(lv_obj_t *p,const lv_font_t *f,bool bt){(void)p;(void)f;assert(bt);atomic_store(&wireless,true);rebuild=true;}
-void radio_ui_suspend(void){atomic_store(&wireless,false);}
-bool radio_ui_running(void){return false;}
+static radio_mic_result pending_callback;
+static void *pending_context;
+static unsigned mic_requests;
+const char *radio_ui_connected_address(void){return atomic_load(&wireless)?"12:34:56:78:90:AB":NULL;}
+bool radio_ui_request_mic(radio_mic_result cb,void *ctx){assert(atomic_load(&wireless));++mic_requests;pending_callback=cb;pending_context=ctx;return true;}
+void radio_ui_cancel_mic(void){pending_callback=NULL;pending_context=NULL;}
 void radio_ui_poll(void){}
-void radio_ui_close(void){radio_ui_suspend();}
+void radio_ui_close(void){atomic_store(&wireless,false);radio_ui_cancel_mic();}
 int audio_out_write(audio_out *a,const int32_t *p,unsigned int n){(void)a;(void)p;(void)n;usleep(1000);return 0;}
 void audio_out_close(audio_out *a){(void)a;}
 static int pressed,px,py;
@@ -83,16 +87,26 @@ int main(void){
     tap(180,301);for(int i=0;i<100&&!remote_opens;++i)usleep(1000);
     assert(remote_opens&&dac_opens==wired);
     tap(127,48);assert(page==HOME&&!playing);
-    /* Tuner releases A2DP before showing the microphone screen. */
-    tap(245,289);assert(page==TUNER&&!audio_out_bluetooth_active());
-    snap("toolbox-bt-tuner.ppm");
+    /* Tuner reuses the paired link, and Back cancels a pending microphone request. */
+    tap(245,289);assert(page==TUNER&&audio_out_bluetooth_active()&&mic.state==MIC_CONNECTING&&mic_requests==1);
+    assert(pending_callback&&pending_context==&mic);
+    tap(127,48);assert(page==HOME&&!pending_callback&&audio_out_bluetooth_active());
+    tap(245,289);assert(page==TUNER&&mic_requests==2&&mic.state==MIC_CONNECTING);
+    snap("toolbox-tuner-opening.ppm");
     tap(177,48);assert(a4==440);
     mic.state=MIC_LISTENING;mic.rate=8000;mic.pitch=(TunerPitch){.hz=440,.confidence=.98,.rms=1000};rebuild=true;step(0,0,0);
     assert(!strcmp(lv_label_get_text(tune_note),"A4"));snap("toolbox-tuner-live.ppm");
     tap(180,126);assert(mic_mode==1);tap(180,126);assert(mic_mode==2);
     mic.pitch.hz=443;refresh_tuner();assert(strstr(lv_label_get_text(tune_status),"Sharp"));
     step(0,0,0);snap("toolbox-tuner-sharp.ppm");tap(133,323);assert(mic.state==MIC_READY);
-    tap(127,48);assert(page==HOME&&mic.state==MIC_OFF);
+    tap(127,48);assert(page==HOME&&mic.state==MIC_OFF&&audio_out_bluetooth_active());
+    tap(180,92);assert(page==METRONOME);
+    int remote=remote_opens;tap(180,301);for(int i=0;i<100&&remote_opens==remote;++i)usleep(1000);
+    assert(remote_opens>remote&&dac_opens==wired);tap(127,48);
+    atomic_store(&wireless,false);tap(245,289);
+    assert(page==TUNER&&mic.state==MIC_ERROR&&!strcmp(mic.message,"Bluetooth not connected")&&mic_requests==2);
+    snap("toolbox-bt-tuner.ppm");
+    tap(180,284);assert(page==HOME&&audio_out_bluetooth_active()); /* Bluetooth menu shortcut */
     stop_sound();lv_indev_delete(indev);lv_disp_remove(display);lv_mem_free(d.draw_ctx);
     puts("Toolbox touch navigation, controls and keyboard selection passed");
 }

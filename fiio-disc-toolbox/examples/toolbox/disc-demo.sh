@@ -42,7 +42,7 @@ cleanup() {
     fi
     if [ -n "$work_dir" ]; then
         rm -f "$work_dir"/wlan0 "$work_dir"/wifi.conf "$work_dir"/results \
-            "$work_dir"/bt-input "$work_dir"/paired
+            "$work_dir"/bt-input "$work_dir"/paired "$work_dir"/pcm
         rmdir "$work_dir"
     fi
 }
@@ -197,7 +197,7 @@ bluetooth_start() {
     while [ "$attempt" -lt 8 ]; do
         if bt show > "$result_file" && grep -q '^Controller ' "$result_file"; then
             bt power on >&2 || fail 'Cannot enable Bluetooth adapter.'
-            bluealsa -S --device=hci0 --profile=a2dp-source --codec=sbc --initial-volume=48 </dev/null >&2 &
+            bluealsa -S --device=hci0 --profile=a2dp-source -p hfp-ag -p hsp-ag --codec=sbc --initial-volume=48 </dev/null >&2 &
             audio_pid=$!
             return
         fi
@@ -299,6 +299,71 @@ bluetooth_connect() {
     fi
 }
 
+# Probe the source PCM for the already-connected headset only. Keep BlueZ,
+# BlueALSA and the UART running: playback must survive leaving the tuner.
+bluetooth_mic_pcm() {
+    dev=$(printf '%s' "$1" | tr '[:lower:]:' '[:upper:]_')
+    run bluealsa-cli list-pcms > "$work_dir/pcm" 2>/dev/null || return 1
+    for profile in hfpag hspag; do
+        path=/org/bluealsa/hci0/dev_$dev/$profile/source
+        grep -Fxq "$path" "$work_dir/pcm" || continue
+        run bluealsa-cli info "$path" > "$result_file" 2>/dev/null || continue
+        grep -Eq 'Format:[[:space:]]+S16_LE' "$result_file" &&
+        grep -Eq 'Channels:[[:space:]]+1$' "$result_file" &&
+        grep -Eq 'Sampling:[[:space:]]+(8000|16000) Hz' "$result_file" || continue
+        rate=$(awk '/Sampling:/ {print $2; exit}' "$result_file")
+        case "$rate" in 8000|16000) ;; *) continue ;; esac
+        printf 'MIC\t%s\t%s\n' "$path" "$rate"
+        return 0
+    done
+    return 1
+}
+
+bluetooth_mic() {
+    # No discovery, pairing, or connection to an unselected device.
+    if [ -z "$bt_link" ] || [ "$address" != "$bt_link" ]; then
+        emit MIC_ERROR 'Bluetooth not connected'
+        return
+    fi
+    if ! bt info "$address" > "$result_file" 2>&1 ||
+        ! grep -q 'Connected: yes' "$result_file"; then
+        bt_link=
+        emit LINK ''
+        emit MIC_ERROR 'Bluetooth not connected'
+        return
+    fi
+    emit STATUS 'Opening headset microphone'
+    if bluetooth_mic_pcm "$address"; then
+        emit STATUS 'Connected'
+        return
+    fi
+    # Device1.ConnectProfile negotiates voice on the existing link, if
+    # BlueZ did not already auto-connect HFP/HSP. Never scan or pair here.
+    device_path=/org/bluez/hci0/dev_$(printf '%s' "$address" | tr '[:lower:]:' '[:upper:]_')
+    for uuid in 0000111e-0000-1000-8000-00805f9b34fb 00001108-0000-1000-8000-00805f9b34fb; do
+        run dbus-send --system --print-reply --reply-timeout=5000 --dest=org.bluez \
+            "$device_path" org.bluez.Device1.ConnectProfile "string:$uuid" >&2 || :
+        attempt=0
+        while [ "$attempt" -lt 3 ]; do
+            if bluetooth_mic_pcm "$address"; then
+                emit STATUS 'Connected'
+                return
+            fi
+            attempt=$((attempt+1))
+            sleep 1
+        done
+    done
+    if ! bt info "$address" > "$result_file" 2>&1 ||
+        ! grep -q 'Connected: yes' "$result_file"; then
+        bt_link=
+        emit LINK ''
+        emit MIC_ERROR 'Bluetooth not connected'
+    else
+        emit MIC_ERROR 'No compatible headset mic'
+        emit STATUS 'Connected'
+    fi
+}
+
 bluetooth_disconnect() {
     bt disconnect "$address" >&2
     if bt info "$address" > "$result_file" 2>&1 && grep -q 'Connected: no' "$result_file"; then
@@ -340,6 +405,7 @@ while IFS="$separator" read -r operation address ssid password; do
     case "$address" in *[!0-9a-fA-F:]*) continue ;; esac
     case "$operation" in
         resume) bluetooth_resume ;;
+        mic) bluetooth_mic ;;
         scan) "${mode}_scan" ;;
         connect) "${mode}_connect" ;;
         disconnect)

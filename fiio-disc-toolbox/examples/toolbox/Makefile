@@ -47,11 +47,11 @@ LIBS := $(LVGL)/lib/liblvgl.a $(FREETYPE)/lib/libfreetype.a $(DISC_HW_LIB) $(TIN
 
 all: $(TARGET)
 
-package: $(TARGET) app.json icon.png disc-demo.sh headset.sh
+package: $(TARGET) app.json icon.png disc-demo.sh
 	mkdir -p $(PACKAGE_DIR)
 	install -m 0755 $(TARGET) $(PACKAGE_DIR)/toolbox
 	install -m 0755 $(DISC_HW_LIB) $(PACKAGE_DIR)/libdisc_hw.so.1
-	install -m 0644 disc-demo.sh headset.sh $(PACKAGE_DIR)/
+	install -m 0644 disc-demo.sh $(PACKAGE_DIR)/
 	install -m 0644 app.json $(PACKAGE_DIR)/app.json
 	install -m 0644 icon.png $(PACKAGE_DIR)/icon.png
 	install -m 0644 Noto-LICENSE.txt $(PACKAGE_DIR)/Noto-LICENSE.txt
