@@ -10,7 +10,7 @@ Five community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Plasma](fiio-disc-plasma/) | Make a plasma globe react to music and touch | [Plasma ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Plasma-Plus-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
-| [Recorder](fiio-disc-recorder/) | Record voice memos from a Bluetooth headset mic (experimental) | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
+| [Recorder](fiio-disc-recorder/) | Record, replay and delete Bluetooth voice memos | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
 
 ## Installation
 
@@ -67,9 +67,9 @@ Avoid moving installed app folders. An interrupted copy can leave a partial dest
 
 ![Recorder on a simulated DISC display](fiio-disc-recorder/Recorder.png)
 
-Tap **Find headset**, choose a Bluetooth headset with a microphone and wait for **MIC READY**. Tap **Record**, speak, then tap **Stop & save**. Recorder writes 8 kHz mono WAV files to **Recordings** on the card.
+In **Recorder 2.0**, tap **Find headset**, choose a headset and wait for **MIC READY**. Tap **Record**, speak, then tap **Stop & save**. On the **Saved** screen, **Play** sends the memo back to the headset. **Delete** asks for confirmation. **Done** keeps the file and closes the app.
 
-**Experimental.** Real headset pairing and microphone capture still need testing on a physical DISC. Try a short memo and listen to it first. See the [Recorder guide](fiio-disc-recorder/) for compatible headsets and troubleshooting.
+Recorder writes 48 kHz stereo WAV files to **Recordings** on the card. The mic still uses the 8 kHz Bluetooth voice channel. If earlier recordings sound too fast on the DISC, tap **Old WAVs → Convert** to make a separate 48 kHz copy. See the [Recorder guide](fiio-disc-recorder/) for installation, storage and testing notes.
 
 ## Music and Bluetooth
 

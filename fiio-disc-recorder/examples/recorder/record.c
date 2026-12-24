@@ -1,8 +1,10 @@
 // Mono S16_LE from the DISC's BlueALSA voice source.
 #include "record.h"
 #include <errno.h>
+#include <math.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -29,10 +31,10 @@ static int header(recording *r) {
     le32(h+4, r->bytes+36);
     memcpy(h+8, "WAVEfmt ", 8);
     le32(h+16, 16);
-    h[20] = 1; h[22] = 1;
+    h[20] = 1; h[22] = 2;
     le32(h+24, RATE);
     le32(h+28, BYTES_SEC);
-    h[32] = 2; h[34] = 16;
+    h[32] = 4; h[34] = 16;
     memcpy(h+36, "data", 4);
     le32(h+40, r->bytes);
     return store(r->fd, h, sizeof h, 0);
@@ -66,68 +68,189 @@ static int create_wav(recording *r) {
     for (int i = 0; i <= 999; i++) {
         if (!i) snprintf(r->name, sizeof r->name, "REC-%s.wav", stamp);
         else snprintf(r->name, sizeof r->name, "REC-%s-%03d.wav", stamp, i);
-        r->fd = openat(r->dir, r->name, O_WRONLY|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW, 0644);
+        r->fd = openat(r->dir, r->name, O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW, 0644);
         if (r->fd >= 0) return header(r);
         if (errno != EEXIST) return errno;
     }
     return EEXIST;
 }
-static int samples(recording *r, const unsigned char *p, size_t n) {
-    if (n > MAX_AUDIO - r->bytes) return EFBIG;
-    int error = store(r->fd, p, n, (off_t)44 + r->bytes);
-    if (error) return error;
-    r->bytes += n;
-    for (size_t i=0; i<n; i+=2) {
-        int v = (int16_t)((unsigned)p[i] | ((unsigned)p[i+1]<<8));
-        if (v < 0) v = -v;
-        if (v > r->peak) r->peak = v;
-        if (v > r->maximum) r->maximum = v;
+
+// Reserve a distinct destination for a verified 8 kHz memo. Never open an
+// existing name for writing, even when a second conversion races us.
+int record_copy_target(recording *r, int dir, const char *name, uint32_t original_bytes) {
+    *r=(recording){.dir=-1,.fd=-1};
+    if (!original_bytes || original_bytes%2 || original_bytes/2 > MAX_AUDIO/GROUP)
+        return EFBIG;
+    if (!*name || strchr(name,'/') || strlen(name)>=sizeof r->name) return EINVAL;
+    struct statvfs disk;
+    if (fstatvfs(dir,&disk)) return errno;
+    uint64_t output=(uint64_t)(original_bytes/2)*GROUP;
+    if ((uint64_t)disk.f_bavail*disk.f_frsize < output+RESERVE+5*BYTES_SEC)
+        return ENOSPC;
+    r->dir=fcntl(dir,F_DUPFD_CLOEXEC,3);
+    if (r->dir<0) return errno;
+    strcpy(r->name,name);
+    r->fd=openat(dir,name,O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0644);
+    int e=r->fd<0 ? errno : header(r);
+    if (e) record_abort(r);
+    return e;
+}
+
+// Six-phase band-limited interpolation. Phase zero is the input sample,
+// so reviewing on the 8 kHz headset can recover the original PCM exactly.
+static int32_t taps[UPSAMPLE][2*HALF];
+static void init_filter(void) {
+    if (taps[0][HALF-1]) return;
+    // Only the UI thread calls this writer.
+    const double pi=acos(-1.0);
+    taps[0][HALF-1]=65536;
+    for (int phase=1;phase<UPSAMPLE;phase++) {
+        double weight[2*HALF], total=0;
+        for (int k=0;k<2*HALF;k++) {
+            double x=(k-HALF+1)-(double)phase/UPSAMPLE;
+            double t=pi*x/HALF;
+            double window=0.42+0.5*cos(t)+0.08*cos(2*t);
+            weight[k]=window*sin(pi*x)/(pi*x);
+            total+=weight[k];
+        }
+        int sum=0;
+        for (int k=0;k<2*HALF;k++) {
+            taps[phase][k]=(int32_t)lround(weight[k]*65536/total);
+            sum+=taps[phase][k];
+        }
+        taps[phase][HALF-1]+=65536-sum;
     }
-    return 0;
+}
+
+static void interpolate(recording *r, unsigned char *out) {
+    for (int phase=0;phase<UPSAMPLE;phase++) {
+        int64_t sum=32768;
+        for (int k=0;k<2*HALF;k++) sum+=(int64_t)r->history[k]*taps[phase][k];
+        int v=(int)(sum>>16);
+        if (v>32767) v=32767;
+        if (v< -32768) v=-32768;
+        out[0]=out[2]=(unsigned char)v;
+        out[1]=out[3]=(unsigned char)((uint16_t)v>>8);
+        out+=4;
+    }
+}
+static void shift(recording *r, int16_t value) {
+    memmove(r->history,r->history+1,(2*HALF-1)*sizeof(int16_t));
+    r->history[2*HALF-1]=value;
+}
+static int emit(recording *r, const unsigned char *block, size_t n) {
+    int e=store(r->fd,block,n,(off_t)44+r->bytes);
+    if (e) r->failed=true;
+    else r->bytes+=n;
+    return e;
 }
 int record_append(recording *r, const unsigned char *p, size_t n) {
     if (!n) return 0;
-    if (r->dir < 0) return EBADF;
+    if (r->dir<0 || r->sealed || r->failed) return EBADF;
+    if (n > (MAX_AUDIO/GROUP-r->received)*2u - (unsigned)r->odd) return EFBIG;
+    if (n==1 && !r->odd) { r->carry=*p; r->odd=true; return 0; }
     int error;
-    if (n >= 2 || r->odd) {
-        if (r->fd < 0 && (error = create_wav(r))) return error;
-        if (r->odd) {
-            unsigned char first[2] = {r->carry, *p++};
-            if ((error = samples(r, first, 2))) return error;
-            n--;
-            r->odd = false;
+    if (r->fd<0 && (error=create_wav(r))) return error;
+    init_filter();
+    unsigned char block[GROUP*256];
+    size_t used=0;
+    while (n) {
+        if (!r->odd) {
+            r->carry=*p++; r->odd=true;
+            if (!--n) break;
         }
-        if ((error = samples(r, p, n - (n & 1)))) return error;
+        int16_t sample=(int16_t)(r->carry|((unsigned)*p++<<8));
+        r->odd=false; --n;
+        int amplitude=abs((int)sample);
+        if (amplitude>r->peak) r->peak=amplitude;
+        if (amplitude>r->maximum) r->maximum=amplitude;
+        if (!r->received++) {
+            for (int k=0;k<2*HALF;k++) r->history[k]=sample;
+        }
+        shift(r,sample);
+        if (r->pending<HALF) {r->pending++;continue;}
+        interpolate(r,block+used); used+=GROUP;
+        if (used==sizeof block) {
+            if ((error=emit(r,block,used))) return error;
+            used=0;
+        }
     }
-    if (n & 1) { r->odd = true; r->carry = p[n-1]; }
-    if (r->bytes - r->checked >= 5*BYTES_SEC) {
-        if ((error = header(r)) || (error = space(r))) return error;
-        r->checked = r->bytes;
-        if (r->bytes - r->synced >= 30*BYTES_SEC) {
+    if (used && (error=emit(r,block,used))) return error;
+    if (r->bytes-r->checked>=5*BYTES_SEC) {
+        if ((error=header(r)) || (error=space(r))) return error;
+        r->checked=r->bytes;
+        if (r->bytes-r->synced>=30*BYTES_SEC) {
             if (fdatasync(r->fd)) return errno;
-            r->synced = r->bytes;
+            r->synced=r->bytes;
         }
     }
     return 0;
 }
-int record_finish(recording *r) {
-    int error = 0;
-    if (r->fd >= 0) {
-        if (!r->bytes) {
-            struct stat a, b;
-            if (!fstat(r->fd, &a) && !fstatat(r->dir, r->name, &b, AT_SYMLINK_NOFOLLOW)
-                && a.st_dev == b.st_dev && a.st_ino == b.st_ino)
-                unlinkat(r->dir, r->name, 0);
-        } else {
-            if (ftruncate(r->fd, (off_t)44 + r->bytes)) error = errno;
-            int err = header(r);
-            if (!error) error = err;
-            if (fsync(r->fd) && !error) error = errno;
+
+static int same_file(const recording *r, struct stat *st) {
+    struct stat entry;
+    if (r->fd<0 || r->dir<0) return EBADF;
+    if (fstat(r->fd,st) || fstatat(r->dir,r->name,&entry,AT_SYMLINK_NOFOLLOW))
+        return errno;
+    if (!S_ISREG(entry.st_mode) || st->st_dev!=entry.st_dev || st->st_ino!=entry.st_ino)
+        return ESTALE;
+    return 0;
+}
+void record_release(recording *r) {
+    if (r->fd>=0) close(r->fd);
+    if (r->dir>=0) close(r->dir);
+    r->fd=r->dir=-1;
+}
+void record_abort(recording *r) {
+    struct stat st;
+    if (!r->sealed && !same_file(r,&st)) unlinkat(r->dir,r->name,0);
+    record_release(r);
+}
+
+// Flush the filter tail with constant extension. Keep the file and directory
+// pinned while the review screen is visible to protect against name reuse.
+int record_seal(recording *r) {
+    if (r->sealed || r->fd<0) return 0;
+    int error=0;
+    if (r->pending && !r->failed) {
+        unsigned char tail[GROUP*HALF];
+        for (unsigned i=0;i<r->pending;i++) {
+            shift(r,r->history[2*HALF-1]);
+            interpolate(r,tail+i*GROUP);
         }
-        if (close(r->fd) && !error) error = errno;
-        r->fd = -1;
+        error=emit(r,tail,r->pending*GROUP);
+        r->pending=0;
     }
-    if (r->dir >= 0) close(r->dir);
-    r->dir = -1;
+    if (!r->bytes) { record_abort(r); return error; }
+    if (ftruncate(r->fd,(off_t)44+r->bytes) && !error) error=errno;
+    int err=header(r);
+    if (!error) error=err;
+    if (fsync(r->fd) && !error) error=errno;
+    if (!error) error=same_file(r,&r->saved);
+    r->sealed=!error;
     return error;
+}
+int record_finish(recording *r) {
+    int e=record_seal(r);
+    record_release(r);
+    return e;
+}
+int record_check(const recording *r) {
+    if (!r->sealed) return EBADF;
+    struct stat now;
+    int e=same_file(r,&now);
+    if (e) return e;
+    if (now.st_size!=(off_t)44+r->bytes ||
+        now.st_mtim.tv_sec!=r->saved.st_mtim.tv_sec ||
+        now.st_mtim.tv_nsec!=r->saved.st_mtim.tv_nsec ||
+        now.st_ctim.tv_sec!=r->saved.st_ctim.tv_sec ||
+        now.st_ctim.tv_nsec!=r->saved.st_ctim.tv_nsec) return ESTALE;
+    return 0;
+}
+int record_delete(recording *r) {
+    int e=record_check(r);
+    if (e) return e;
+    if (unlinkat(r->dir,r->name,0)) return errno;
+    record_release(r);
+    return 0;
 }

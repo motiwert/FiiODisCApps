@@ -67,8 +67,8 @@ static void check_wav(const char *name,uint32_t bytes) {
     unsigned char h[44];assert(fread(h,1,44,f)==44);
     assert(!memcmp(h,"RIFF",4) && u32(h+4)==36+bytes);
     assert(!memcmp(h+8,"WAVEfmt ",8) && u32(h+16)==16);
-    assert(u32(h+20)==0x10001 && u32(h+24)==8000 && u32(h+28)==16000);
-    assert(u32(h+32)==0x100002 && !memcmp(h+36,"data",4) && u32(h+40)==bytes);
+    assert(u32(h+20)==0x20001 && u32(h+24)==48000 && u32(h+28)==192000);
+    assert(u32(h+32)==0x100004 && !memcmp(h+36,"data",4) && u32(h+40)==bytes);
     assert(!fseek(f,0,SEEK_END) && ftell(f)==44+(long)bytes);
     assert(!fclose(f));
 }
@@ -82,16 +82,28 @@ static void storage_tests(void) {
     assert(!record_prepare(&r,card));
     unsigned char fragment[]={0,128,1,0,2,0,3};
     assert(!record_append(&r,fragment,1) && r.fd<0);
-    assert(!record_append(&r,fragment+1,6) && r.peak==32768 && r.bytes==6);
+    assert(!record_append(&r,fragment+1,6) && r.peak==32768 && r.received==3);
     unsigned char silent[1000]={0};
     for(int i=0;i<80;i++) assert(!record_append(&r,silent,sizeof silent));
-    check_wav(r.name,80006);
+    assert(!record_append(&r,silent,32));
+    check_wav(r.name,40003*GROUP);
     assert(!record_finish(&r));
     char a[48];strcpy(a,r.name);
     assert(!record_prepare(&r,card) && !record_append(&r,silent,2));
     assert(strcmp(a,r.name));
     assert(record_append(&r,silent,MAX_AUDIO)==EFBIG);
-    assert(!record_finish(&r));check_wav(a,80006);check_wav(r.name,2);
+    assert(!record_finish(&r));check_wav(a,40019*GROUP);check_wav(r.name,GROUP);
+    assert(!record_prepare(&r,card) && !record_append(&r,silent,100));
+    assert(!record_seal(&r) && !record_check(&r));
+    assert(!renameat(r.dir,r.name,r.dir,"moved.wav"));
+    int other=openat(r.dir,r.name,O_CREAT|O_EXCL|O_WRONLY,0600);
+    assert(other>=0 && !close(other));
+    assert(record_delete(&r)==ESTALE && !faccessat(r.dir,r.name,F_OK,0));
+    record_release(&r);
+    assert(!record_prepare(&r,card) && !record_append(&r,silent,100));
+    assert(!record_seal(&r) && !ftruncate(r.fd,44));
+    assert(record_delete(&r)==ESTALE && !faccessat(r.dir,r.name,F_OK,0));
+    record_release(&r);
     assert(!record_prepare(&r,card)); assert(!record_finish(&r) && !*r.name);
     assert(record_append(&r,silent,2)==EBADF);
     assert(!record_prepare(&r,card));
@@ -114,6 +126,57 @@ static void parser_tests(void) {
     char big[800];memset(big,'a',sizeof big);feed(big,sizeof big);feed("\n",1);
     show(PAIRING,"");feed("MIC\tinvalid\n",12);assert(state==PROBLEM);
 }
+// A stationary test signal of known duration and frequency detects wrong
+// sample rates, input misalignment, swapped byte order and stereo packing.
+static int16_t sample_at(unsigned frame, unsigned rate) {
+    return (int16_t)lround(7000*sin(2*acos(-1.)*440*frame/rate));
+}
+static void verify_signal(const char *name) {
+    check_wav(name,192000);
+    char path[256];
+    snprintf(path,sizeof path,"%s/Recordings/%s",card,name);
+    FILE *f=fopen(path,"rb");assert(f && !fseek(f,44,SEEK_SET));
+    int prev=0, up=0;
+    for(int i=0;i<48000;i++) {
+        int16_t frame[2];
+        assert(fread(frame,2,2,f)==2 && frame[0]==frame[1]);
+        if (!(i%6)) assert(frame[0]==sample_at(i/6,8000));
+        if (i>=96 && i<48000-96) assert(abs(frame[0]-sample_at(i,48000))<=5);
+        if (prev<=0 && frame[0]>0) up++;
+        prev=frame[0];
+    }
+    assert(up==440 && fgetc(f)==EOF && !fclose(f));
+}
+static void old_tests(void) {
+    char original[200], copy[200];
+    snprintf(original,sizeof original,"%s/Recordings/REC-20260101-010101.wav",card);
+    snprintf(copy,sizeof copy,"%s/Recordings/REC-20260101-010101-48k.wav",card);
+    unsigned char v1[44+16000]={0};
+    memcpy(v1,"RIFF",4);memcpy(v1+8,"WAVEfmt ",8);memcpy(v1+36,"data",4);
+    v1[4]=0xa4;v1[5]=0x3e;v1[16]=16;v1[20]=v1[22]=1;
+    v1[24]=0x40;v1[25]=0x1f;v1[28]=v1[40]=0x80;v1[29]=v1[41]=0x3e;
+    v1[32]=2;v1[34]=16;
+    FILE *f=fopen("tone.raw","rb");assert(f && fread(v1+44,1,16000,f)==16000 && !fclose(f));
+    f=fopen(original,"wb");assert(f && fwrite(v1,1,sizeof v1,f)==sizeof v1 && !fclose(f));
+    assert(old_name("REC-voice-002.wav") && !old_name("REC-20260101-010101-48k.wav"));
+    assert(!old_name("REC-20260101-0101.wav") && !old_name("voice.wav"));
+    tap(135,304);wait_state(OLDER);assert(old.input>=0);snap("old.ppm");
+    tap(180,246);assert(state==CONVERTING);poll_session(monotonic_ms());
+    assert(old.done==4096 && !access(copy,F_OK));progress_update();snap("converting.ppm");
+    tap(180,287);assert(state==HOME && access(copy,F_OK) && !access(original,F_OK));
+    tap(135,304);wait_state(OLDER);assert(old.input>=0);
+    f=fopen(copy,"wb");assert(f && fputc(42,f)==42 && !fclose(f));
+    tap(180,246);assert(state==OLDER && strstr(message,"exists"));
+    f=fopen(copy,"rb");assert(f && fgetc(f)==42 && !fclose(f) && !unlink(copy));
+    tap(180,246);wait_state(COPIED);snap("copied.ppm");
+    verify_signal("REC-20260101-010101-48k.wav");
+    f=fopen(original,"rb");assert(f);
+    for(size_t i=0;i<sizeof v1;i++) assert(fgetc(f)==v1[i]);
+    assert(fgetc(f)==EOF && !fclose(f));
+    tap(180,301);assert(state==HOME);
+    tap(135,304);wait_state(OLDER);assert(old.input<0);
+    tap(180,267);assert(state==HOME);
+}
 static void gui_tests(void) {
     script(RADIO_SCRIPT,
         "read cmd; [ \"$cmd\" = SCAN ] || exit 2\n"
@@ -122,39 +185,70 @@ static void gui_tests(void) {
         "DEVICE\\t33:44:55:66:77:88\\tnew\\tMore\\nLIST\\t\\n'\n"
         "read cmd device; [ \"$cmd $device\" = 'CONNECT " ADDRESS "' ] || exit 3\n"
         "printf 'MIC\\t" MIC "\\n'\nread cmd\n");
-    script(PCM_TOOL,"[ \"$1 $2\" = 'open " MIC "' ] || exit 1\n"
+    script(PCM_TOOL,"if [ \"$1 $2\" = 'open /org/bluealsa/hci0/dev_12_34_56_78_90_AB/hfpag/sink' ]; then exec cat >replay.raw; fi\n"
+                    "[ \"$1 $2\" = 'open " MIC "' ] || exit 1\n"
                     "cat tone.raw\nexec sleep 10\n");
     FILE *tone=fopen("tone.raw","wb"); assert(tone);
-    for(int i=0;i<RATE;i++) {
-        int16_t v=(int16_t)(7000*sin(i*0.35));
+    for(int i=0;i<MIC_RATE;i++) {
+        int16_t v=sample_at(i,8000);
         assert(fwrite(&v,2,1,tone)==1);
     }
     fclose(tone);
     build_ui();snap("home.ppm"); assert(state==HOME);
+    old_tests();
     tap(180,259);wait_state(DEVICES);snap("devices.ppm");
     assert(!voice.pid && total==3);tap(269,248);assert(page==1);
     tap(91,248);assert(page==0);tap(180,110);wait_state(READY);
     assert(!voice.pid && !strcmp(pcm_path,MIC));snap("ready.ppm");
     tap(180,254);assert(state==RECORDING && voice.pid);
-    for(int i=0;i<1000 && clip.bytes<16000;i++) {usleep(2000);poll_session(monotonic_ms());}
-    assert(clip.bytes==16000 && clip.maximum>6900);
+    for(int i=0;i<1000 && clip.received<8000;i++) {usleep(2000);poll_session(monotonic_ms());}
+    assert(clip.received==8000 && clip.maximum>6900);
     for(int i=0;i<BARS;i++) {
         clip.peak=(i%8==0)?2:(i*1197)%3200;
         live_update(last_paint+90);
     }
     snap("recording.ppm");tap(180,284);
-    assert(state==SAVED && !voice.pid && clip.fd==-1);
-    check_wav(clip.name,16000);snap("saved.ppm");
+    assert(state==SAVED && !voice.pid && clip.fd>=0 && clip.sealed);
+    verify_signal(clip.name);snap("saved.ppm");
+    tap(110,202);assert(state==PLAYING && speaker.pid);
+    poll_session(monotonic_ms());progress_update();snap("playing.ppm");
+    wait_state(SAVED);assert(!speaker.pid && !*message);
+    FILE *out=fopen("replay.raw","rb");assert(out);
+    for (int i=0;i<8000;i++) {
+        int16_t v;
+        assert(fread(&v,2,1,out)==1 && v==sample_at(i,8000));
+    }
+    assert(fgetc(out)==EOF && !fclose(out));
+    tap(110,202);assert(state==PLAYING);
+    tap(180,287);assert(state==SAVED && !speaker.pid);
+    tap(250,202);assert(state==CONFIRM_DELETE);snap("delete.ppm");
+    tap(244,265);assert(state==SAVED && !record_check(&clip));
+    char keep[48];strcpy(keep,clip.name);
     script(PCM_TOOL,"cat tone.raw\n");
     tap(180,258);wait_state(SAVED);assert(strstr(message,"disconnected"));
-    check_wav(clip.name,16000);assert(!*pcm_path);
+    verify_signal(clip.name);assert(!*pcm_path);
+    char just_saved[256];snprintf(just_saved,sizeof just_saved,"%s/Recordings/%s",card,clip.name);
+    tap(110,202);assert(state==RECONNECTING);
+    tap(180,287);assert(state==SAVED && !radio.pid && !record_check(&clip));
+    script(RADIO_SCRIPT,
+        "read cmd device; [ \"$cmd $device\" = 'CONNECT " ADDRESS "' ] || exit 3\n"
+        "printf 'MIC\\t" MIC "\\n'\nread cmd\n");
+    script(PCM_TOOL,"exec cat >replay.raw\n");
+    tap(110,202);wait_state(PLAYING);wait_state(SAVED);
+    assert(!strcmp(pcm_path,MIC) && !record_check(&clip));
+    script(PCM_TOOL,"exit 1\n");
+    tap(110,202);wait_state(SAVED);assert(*message && !record_check(&clip));
+    tap(250,202);assert(state==CONFIRM_DELETE && !access(just_saved,F_OK));
+    tap(116,265);assert(state==HOME && access(just_saved,F_OK) && errno==ENOENT);
+    verify_signal(keep);
     strcpy(pcm_path,MIC);
     script(PCM_TOOL,"exec sleep 10\n");
-    start_recording();drain_audio(last_sample+12000);
+    show(READY,"");start_recording();drain_audio(last_sample+12000);
     assert(state==PROBLEM && !clip.bytes && !voice.pid);
     show(READY,"");strcpy(pcm_path,MIC);start_recording();
     assert(!record_append(&clip,(unsigned char[]){5,6},2));
-    drain_audio(last_sample+5000);assert(state==SAVED);check_wav(clip.name,2);
+    drain_audio(last_sample+5000);assert(state==SAVED);check_wav(clip.name,GROUP);
+    record_release(&clip);
     radio_off();assert(!radio.pid && radio.fd==-1);
 }
 int main(void) {
@@ -170,7 +264,7 @@ int main(void) {
     lv_indev_t *input=lv_indev_drv_register(&in);assert(input);
     gui_tests();
     lv_indev_delete(input);lv_disp_remove(screen);lv_mem_free(d.draw_ctx);
-    puts("Recorder: simulated touch, microphone selection, PCM, WAV and failure tests passed");
+    puts("Recorder: simulated touch, headset selection, pitch, replay, deletion, conversion and failure tests passed");
     return 0;
 }
 bool lv_freetype_init(uint16_t a,uint16_t b,uint32_t c) { (void)a; (void)b; (void)c; return true; }

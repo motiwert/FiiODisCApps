@@ -26,7 +26,8 @@
 #define PCM_TOOL "/usr/bin/bluealsa-cli"
 #endif
 
-enum screen {HOME, FINDING, DEVICES, PAIRING, READY, RECORDING, SAVED, PROBLEM};
+enum screen {HOME, FINDING, DEVICES, PAIRING, RECONNECTING, READY, RECORDING, SAVED, PLAYING, CONFIRM_DELETE, PROBLEM,
+              SEARCH_OLD, OLDER, CONVERTING, COPIED};
 static enum screen state;
 static bool redraw;
 static char message[112], pcm_path[128];
@@ -42,6 +43,8 @@ static size_t used;
 static bool overflow;
 
 static void show(enum screen next, const char *text) {
+    // Failed playback reconnection leaves the saved memo available for review.
+    if (state==RECONNECTING && next==PROBLEM) next=SAVED;
     state = next;
     snprintf(message, sizeof message, "%s", text);
     redraw = true;
@@ -126,6 +129,7 @@ static bool send_request(const char *command) {
     radio_off(); show(PROBLEM,"Bluetooth stopped"); return false;
 }
 static void scan(void) {
+    record_release(&clip);
     page=total=0; pcm_path[0]=0;
     bool fresh = !radio.pid;
     if (fresh && !spawn_child(&radio,"/bin/sh",RADIO_SCRIPT,NULL,true)) {
@@ -133,12 +137,16 @@ static void scan(void) {
     }
     if (send_request("SCAN\n")) show(FINDING, fresh ? "Starting Bluetooth" : "Searching for headsets");
 }
+static void connect_selected(enum screen next) {
+    char request[40];
+    snprintf(request,sizeof request,"CONNECT\t%s\n",selected.addr);
+    show(next,next==PAIRING ? "Connecting" : "Reconnecting");
+    send_request(request);
+}
 static void choose(int index) {
     if (state!=DEVICES || index<0 || index>=total) return;
     selected=devices[index];
-    char request[40];
-    snprintf(request,sizeof request,"CONNECT\t%s\n",selected.addr);
-    if (send_request(request)) show(PAIRING,"Connecting");
+    connect_selected(PAIRING);
 }
 
 static void device_row(char *row) {
@@ -162,19 +170,22 @@ static void device_row(char *row) {
     h->name[len]=0;
     if (!len) strcpy(h->name,addr);
 }
+static void play_memo(void);
 static void handle_line(char *s) {
     char *tag=strsep(&s,"\t");
-    if (!s || (state!=PAIRING && state!=FINDING)) return;
+    bool connecting=state==PAIRING || state==RECONNECTING;
+    if (!s || (!connecting && state!=FINDING)) return;
     if (!strcmp(tag,"STATUS")) show(state,s);
     else if (!strcmp(tag,"ERROR")) show(PROBLEM,s);
     else if (state==FINDING && !strcmp(tag,"DEVICE")) device_row(s);
     else if (state==FINDING && !strcmp(tag,"LIST")) {
         if (total) show(DEVICES,"");
         else show(PROBLEM,"No headsets found");
-    } else if (state==PAIRING && !strcmp(tag,"MIC")) {
+    } else if (connecting && !strcmp(tag,"MIC")) {
         if (!is_microphone(s)) { show(PROBLEM,"Wrong microphone"); return; }
         strcpy(pcm_path,s);
-        show(READY,"");
+        if (state==RECONNECTING) play_memo();
+        else show(READY,"");
     }
 }
 static void feed(const char *data, size_t n) {
@@ -194,8 +205,20 @@ static const char *storage_message(int err) {
     if (err==EROFS || err==EACCES) return "Card is read-only";
     return "Check microSD card";
 }
+#include "preview.h"
+#include "older.h"
+
+static void delete_memo(void) {
+    if (state!=CONFIRM_DELETE) return;
+    int error=record_delete(&clip);
+    if (error) { show(SAVED,error==ESTALE?"File changed":"Cannot delete file");return; }
+    if (radio.pid && *pcm_path) show(READY,"Memo deleted");
+    else show(HOME,"Memo deleted");
+}
+
 static void start_recording(void) {
     if ((state!=READY && state!=SAVED) || !radio.pid || !is_microphone(pcm_path)) return;
+    record_release(&clip);
     int err=record_prepare(&clip,CARD_ROOT);
     if (err) { show(PROBLEM,storage_message(err)); return; }
     if (!spawn_child(&voice,PCM_TOOL,"open",pcm_path,false)) {
@@ -207,13 +230,15 @@ static void start_recording(void) {
 static void finish(const char *why) {
     if (state!=RECORDING) return;
     stop_child(&voice);
-    int error=record_finish(&clip);
+    int error=record_seal(&clip);
+    if (error || !clip.bytes) record_release(&clip);
     if (error) { show(PROBLEM,"Save failed. Check card."); return; }
     if (!clip.bytes) {
         show(PROBLEM,why ? why : "No audio captured");
         return;
     }
-    show(SAVED,why ? why : clip.maximum<16 ? "Very low signal" : "");
+    snprintf(review_note,sizeof review_note,"%s",why ? why : clip.maximum<16 ? "Very low signal" : "");
+    show(SAVED,review_note);
 }
 static void drain_audio(uint32_t now) {
     unsigned char buffer[4096];
@@ -221,30 +246,34 @@ static void drain_audio(uint32_t now) {
         ssize_t size=read(voice.fd,buffer,sizeof buffer);
         if (size<0 && (errno==EAGAIN || errno==EINTR)) break;
         if (size<=0) {
-            finish(clip.bytes ? "Mic disconnected" : "Mic did not open");
+            finish(clip.received ? "Mic disconnected" : "Mic did not open");
             pcm_path[0]=0; return;
         }
         last_sample=now;
         int error=record_append(&clip,buffer,(size_t)size);
         if (error) { finish(storage_message(error)); pcm_path[0]=0; return; }
     }
-    if (now-last_sample >= (clip.bytes ? 5000u : 12000u)) {
-        finish(clip.bytes ? "Mic stalled" : "No headset audio"); pcm_path[0]=0;
+    if (now-last_sample >= (clip.received ? 5000u : 12000u)) {
+        finish(clip.received ? "Mic stalled" : "No headset audio"); pcm_path[0]=0;
     }
 }
 static void poll_session(uint32_t now) {
     if (state==RECORDING) drain_audio(now);
+    if (state==PLAYING) poll_preview(now);
+    if (state==SEARCH_OLD) find_old();
+    if (state==CONVERTING) copy_chunk();
     if (!radio.pid) return;
     char data[2048];
     ssize_t n=read(radio.fd,data,sizeof data);
     if (n>0) feed(data,(size_t)n);
     else if (n==0 || (errno!=EAGAIN && errno!=EINTR)) {
         if (state==RECORDING) finish("Bluetooth stopped");
-        if (state!=SAVED && state!=PROBLEM) show(PROBLEM,"Bluetooth stopped");
+        if (state==PLAYING) end_preview("Bluetooth stopped");
+        if (state!=SAVED && state!=CONFIRM_DELETE && state!=PROBLEM) show(PROBLEM,"Bluetooth stopped");
         radio_off();
         if (state==SAVED) redraw=true;
     }
-    if ((state==FINDING || state==PAIRING) && now-operation_at>75000u) {
+    if ((state==FINDING || state==PAIRING || state==RECONNECTING) && now-operation_at>75000u) {
         radio_off(); show(PROBLEM,"Bluetooth timed out");
     }
 }

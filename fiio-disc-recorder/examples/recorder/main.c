@@ -75,7 +75,8 @@ static void quit(int sig) { (void)sig; done=1; }
 static lv_obj_t *clock_text, *signal_text, *wave[BARS];
 static int levels[BARS];
 static uint32_t last_paint;
-enum action {EXIT_APP, SCAN, CANCEL, PREV, NEXT, FIRST, SECOND, RECORD, STOP, AGAIN, HOME_PAGE};
+enum action {EXIT_APP, SCAN, CANCEL, PREV, NEXT, FIRST, SECOND, RECORD, STOP, AGAIN, HOME_PAGE,
+             PLAY_BACK, STOP_BACK, TRASH, DELETE_YES, KEEP, OLD_MEMOS, CONVERT, NEXT_OLD};
 
 static lv_obj_t *rect(int x, int y, int w, int h, int radius, int color) {
     lv_obj_t *o=lv_obj_create(lv_scr_act());
@@ -111,12 +112,23 @@ static void press(lv_event_t *event) {
     switch (a) {
         case EXIT_APP: done=1; break;
         case SCAN: scan(); break;
-        case HOME_PAGE: case CANCEL: radio_off(); show(HOME,""); break;
+        case HOME_PAGE: case CANCEL:
+            radio_off();
+            if (state==RECONNECTING) show(SAVED,review_note);
+            else { close_old(); record_release(&clip); show(HOME,""); }
+            break;
         case PREV: if (page>0) {page--;redraw=true;} break;
         case NEXT: if ((page+1)*2<total) {page++;redraw=true;} break;
         case FIRST: case SECOND: choose(2*page+(a==SECOND)); break;
         case RECORD: case AGAIN: start_recording(); break;
         case STOP: finish(NULL); break;
+        case PLAY_BACK: play_memo(); break;
+        case STOP_BACK: end_preview(NULL); break;
+        case TRASH: show(CONFIRM_DELETE,""); break;
+        case DELETE_YES: delete_memo(); break;
+        case KEEP: show(SAVED,review_note); break;
+        case OLD_MEMOS: case NEXT_OLD: browse_old(); break;
+        case CONVERT: convert_old(); break;
     }
 }
 static lv_obj_t *button(enum action action,int x,int y,int w,int h,const char *name,int color) {
@@ -148,18 +160,17 @@ static void mic(int y) {
     rect(180,y+29,21,3,2,MINT);
     for (int i=0;i<3;i++) rect(187,y-15+6*i,9,2,1,0x193b40);
 }
-static void duration(char *out, size_t n) {
-    unsigned seconds=clip.bytes/BYTES_SEC;
+static void elapsed(char *out, size_t n, unsigned seconds) {
     if (seconds<3600) snprintf(out,n,"%02u:%02u", seconds/60,seconds%60);
     else snprintf(out,n,"%u:%02u:%02u", seconds/3600,seconds/60%60,seconds%60);
 }
 static void live_update(uint32_t now) {
     if (now-last_paint<80) return;
     last_paint=now;
-    char buf[24]; duration(buf,sizeof buf);
+    char buf[24]; elapsed(buf,sizeof buf,clip.received/MIC_RATE);
     lv_label_set_text(clock_text,buf);
-    const char *status = !clip.bytes ? "Opening microphone..." :
-        (clip.bytes>BYTES_SEC*2 && clip.maximum<16) ? "No signal. Check mute." : selected.name;
+    const char *status = !clip.received ? "Opening microphone..." :
+        (clip.received>MIC_RATE*2 && clip.maximum<16) ? "No signal. Check mute." : selected.name;
     if (strcmp(lv_label_get_text(signal_text),status)) lv_label_set_text(signal_text,status);
     memmove(levels,levels+1,(BARS-1)*sizeof levels[0]);
     levels[BARS-1]=clip.peak;
@@ -173,21 +184,53 @@ static void live_update(uint32_t now) {
     }
 }
 
+static lv_obj_t *progress;
+static void progress_update(void) {
+    char buf[36];
+    if (state==PLAYING) {
+        elapsed(buf,sizeof buf,preview.sent/(2*MIC_RATE));
+        lv_bar_set_value(progress,(int)((uint64_t)preview.sent*GROUP*500/clip.bytes),LV_ANIM_OFF);
+    } else {
+        unsigned part=(unsigned)((uint64_t)old.done*1000/old.count);
+        snprintf(buf,sizeof buf,"%u%%",part/10);
+        lv_bar_set_value(progress,part,LV_ANIM_OFF);
+    }
+    lv_label_set_text(clock_text,buf);
+}
+static void progress_screen(void) {
+    bool playing=state==PLAYING;
+    char duration[24], total_time[48];
+    caption(playing?"PLAYING":"CONVERTING",MINT);
+    clock_text=text("",FONT(48),PALE,300,111);
+    progress=lv_bar_create(lv_scr_act());
+    lv_obj_set_size(progress,242,9);
+    lv_obj_align(progress,LV_ALIGN_CENTER,0,-12);
+    lv_obj_set_style_bg_color(progress,lv_color_hex(TILE),LV_PART_MAIN);
+    lv_obj_set_style_bg_color(progress,lv_color_hex(MINT),LV_PART_INDICATOR);
+    lv_bar_set_range(progress,0,1000);
+    elapsed(duration,sizeof duration,clip.bytes/BYTES_SEC);
+    snprintf(total_time,sizeof total_time,"of %s",duration);
+    text(playing?total_time:"Keeping the original",FONT(14),MUTED,280,198);
+    text(playing?selected.name:old.name,playing?&names:FONT(14),PALE,292,230);
+    button(playing?STOP_BACK:CANCEL,180,287,170,51,playing?"Stop":"Cancel",TILE);
+    progress_update();
+}
 static void draw(void) {
     redraw=false;
     lv_obj_clean(lv_scr_act());
     char buf[48];
     switch (state) {
         case HOME:
-            caption("RECORDER",MINT);
+            caption("RECORDER  2.0",MINT);
             bars(113,0x32665f,false);
             mic(113);
             text("Voice memo",FONT(24),PALE,290,184);
-            text("Use a Bluetooth headset mic",FONT(14),MUTED,290,215);
-            button(SCAN,180,259,220,52,LV_SYMBOL_BLUETOOTH "  Find headset",MINT);
-            button(EXIT_APP,180,315,112,42,"Exit",TILE);
+            text(*message?message:"Use a Bluetooth headset mic",FONT(14),MUTED,290,210);
+            button(SCAN,180,251,220,50,LV_SYMBOL_BLUETOOTH "  Find headset",MINT);
+            button(OLD_MEMOS,135,304,122,44,"Old WAVs",TILE);
+            button(EXIT_APP,241,304,74,44,"Exit",TILE);
             break;
-        case FINDING: case PAIRING: {
+        case FINDING: case PAIRING: case RECONNECTING: {
             caption("BLUETOOTH",MINT);
             lv_obj_t *spinner=lv_spinner_create(lv_scr_act(),1100,88);
             lv_obj_set_size(spinner,62,62);
@@ -195,7 +238,7 @@ static void draw(void) {
             lv_obj_set_style_arc_color(spinner,lv_color_hex(TILE),LV_PART_MAIN);
             lv_obj_set_style_arc_color(spinner,lv_color_hex(MINT),LV_PART_INDICATOR);
             text(message,FONT(20),PALE,316,173);
-            if (state==PAIRING) text(selected.name,&names,MUTED,288,210);
+            if (state!=FINDING) text(selected.name,&names,MUTED,288,210);
             else {
                 text("Put your headset in pairing mode.",FONT(14),MUTED,300,207);
                 text("Disconnect it from your phone.",FONT(14),MUTED,280,228);
@@ -225,13 +268,13 @@ static void draw(void) {
             caption("MIC READY",MINT);
             mic(108);
             text(selected.name,&names,PALE,282,179);
-            text("8 kHz    /    Mono WAV",FONT(14),MUTED,240,207);
+            text(*message?message:"48 kHz    /    Stereo WAV",FONT(14),MUTED,240,207);
             button(RECORD,180,254,200,55,"Record",RED);
             button(HOME_PAGE,180,313,132,42,"Back",TILE);
             break;
         case RECORDING:
             caption("RECORDING",RED);
-            duration(buf,sizeof buf);
+            elapsed(buf,sizeof buf,clip.received/MIC_RATE);
             clock_text=text(buf,FONT(48),PALE,307,99);
             bars(167,MINT,true);
             memset(levels,0,sizeof levels);
@@ -241,15 +284,53 @@ static void draw(void) {
             break;
         case SAVED:
             caption("SAVED",MINT);
-            duration(buf,sizeof buf);
-            text(buf,FONT(40),PALE,273,95);
-            text("Recordings",FONT(14),MUTED,264,142);
-            text(clip.name,FONT(14),PALE,304,165);
-            if (*message) text(message,FONT(20),NOTE,294,206);
-            else text("WAV    /    8 kHz    /    Mono",FONT(14),MINT,266,205);
-            if (*pcm_path) button(AGAIN,180,258,220,50,"Record again",MINT);
-            else button(SCAN,180,258,220,50,"Find headset",MINT);
-            button(EXIT_APP,180,314,136,43,"Done",TILE);
+            elapsed(buf,sizeof buf,clip.bytes/BYTES_SEC);
+            text(buf,FONT(40),PALE,278,85);
+            text(clip.name,FONT(14),MUTED,306,129);
+            text(*message?message:"48 kHz    /    Stereo WAV",FONT(14),*message?NOTE:MINT,300,154);
+            button(PLAY_BACK,110,202,130,50,LV_SYMBOL_PLAY "  Play",MINT);
+            button(TRASH,250,202,130,50,LV_SYMBOL_TRASH "  Delete",TILE);
+            if (*pcm_path) button(AGAIN,180,258,218,46,"Record again",TILE);
+            else button(SCAN,180,258,218,46,"Find headset",TILE);
+            button(EXIT_APP,180,312,136,42,"Done",TILE);
+            break;
+        case PLAYING: case CONVERTING:
+            progress_screen();
+            break;
+        case CONFIRM_DELETE:
+            caption("DELETE MEMO",RED);
+            text(LV_SYMBOL_TRASH,FONT(40),RED,88,101);
+            text("Delete this recording?",FONT(20),PALE,304,152);
+            text(clip.name,FONT(14),MUTED,312,184);
+            text("This cannot be undone.",FONT(14),NOTE,300,211);
+            button(DELETE_YES,116,265,116,50,"Delete",RED);
+            button(KEEP,244,265,116,50,"Keep",TILE);
+            break;
+        case SEARCH_OLD: case OLDER:
+            caption("OLD WAVS",MINT);
+            if (old.input<0) {
+                text(state==SEARCH_OLD?"Searching...":message,FONT(20),PALE,310,145);
+                text("Looks for 8 kHz Recorder files",FONT(14),MUTED,296,181);
+                text("in the Recordings folder.",FONT(14),MUTED,296,204);
+                button(HOME_PAGE,180,267,166,52,"Back",TILE);
+            } else {
+                elapsed(buf,sizeof buf,old.count/(MIC_RATE*2));
+                text(buf,FONT(40),PALE,283,89);
+                text(old.name,FONT(14),PALE,310,137);
+                text(*message?message:"Make a 48 kHz stereo copy",FONT(14),*message?NOTE:MINT,303,173);
+                text("The original stays on the card.",FONT(14),MUTED,301,197);
+                button(CONVERT,180,246,202,50,"Convert",MINT);
+                button(HOME_PAGE,125,300,99,44,"Back",TILE);
+                button(NEXT_OLD,235,300,99,44,"Next",TILE);
+            }
+            break;
+        case COPIED:
+            caption("COPY SAVED",MINT);
+            text(LV_SYMBOL_OK,FONT(40),MINT,88,103);
+            text(old.target,FONT(14),PALE,321,157);
+            text("Saved in Recordings",FONT(14),MUTED,280,190);
+            button(NEXT_OLD,180,245,200,50,"Next memo",MINT);
+            button(HOME_PAGE,180,301,120,44,"Done",TILE);
             break;
         case PROBLEM:
             caption("RECORDER",NOTE);
@@ -332,11 +413,17 @@ int main(void){
         poll_session(now);
         if(redraw) draw();
         if(state==RECORDING) live_update(now);
+        if((state==PLAYING || state==CONVERTING) && now-last_paint>=80) {
+            progress_update();last_paint=now;
+        }
         lv_timer_handler();usleep(5000);
     }
     result=0;
 cleanup:
     finish(NULL);
+    stop_child(&speaker);
+    record_release(&clip);
+    close_old();
     radio_off();
     evdev_close();fbdev_exit();
     ioctl(framebuffer,FBIOPAN_DISPLAY,&original);
