@@ -25,7 +25,7 @@ Portions of this software are copyright © The FreeType Project (www.freetype.or
 
 ## Vendor hardware library
 
-Theremin, Trainer, Visualizations and Toolbox include `libdisc_hw.so.1` in their individual ZIPs and in the combined download. Files and Recorder omit it. The SDK supplies this library as a prebuilt binary with interface headers. This repository provides no source for the library and grants no redistribution rights to it. Verify the vendor’s terms before redistributing the binary.
+Theremin, Trainer, Visualizations, Recorder and Toolbox include `libdisc_hw.so.1` in their individual ZIPs and in the combined download. Files omits it. The SDK supplies this library as a prebuilt binary with interface headers. This repository provides no source for the library and grants no redistribution rights to it. Verify the vendor’s terms before redistributing the binary.
 
 ## External build dependencies
 

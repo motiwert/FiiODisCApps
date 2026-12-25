@@ -59,6 +59,9 @@ gcc "${common[@]}" "${flags[@]}" "$dir"/{test_recorder,record,hebrew_20}.c "$wor
 sh -n "$dir/headset.sh"
 script="$PWD/$dir"
 (cd "$work" && sh "$script/test_headset.sh" "$script/headset.sh")
+(cd "$work" && sh "$script/test_receiver.sh" "$script/headset.sh")
+gcc "${common[@]}" "$dir"/{test_wired_preview,wired_preview}.c -o "$work/wired-preview"
+"$work/wired-preview"
 
 echo "Testing Toolbox and Trainer key detection"
 dir=fiio-disc-toolbox/examples/toolbox

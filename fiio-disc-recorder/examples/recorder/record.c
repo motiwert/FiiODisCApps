@@ -1,4 +1,4 @@
-// Mono S16_LE from the DISC's BlueALSA voice source.
+// Voice interpolation and native stereo PCM from the DISC BlueALSA sources.
 #include "record.h"
 #include <errno.h>
 #include <math.h>
@@ -32,9 +32,9 @@ static int header(recording *r) {
     memcpy(h+8, "WAVEfmt ", 8);
     le32(h+16, 16);
     h[20] = 1; h[22] = 2;
-    le32(h+24, RATE);
-    le32(h+28, BYTES_SEC);
-    h[32] = 4; h[34] = 16;
+    le32(h+24, record_rate(r));
+    le32(h+28, record_byte_rate(r));
+    h[32] = record_frame_bytes(r); h[34] = record_bits(r);
     memcpy(h+36, "data", 4);
     le32(h+40, r->bytes);
     return store(r->fd, h, sizeof h, 0);
@@ -43,10 +43,12 @@ static int space(recording *r) {
     struct statvfs disk;
     if (fstatvfs(r->dir, &disk)) return errno;
     if (disk.f_flag & ST_RDONLY) return EROFS;
-    return (uint64_t)disk.f_bavail * disk.f_frsize < RESERVE + BYTES_SEC*5 ? ENOSPC : 0;
+    return (uint64_t)disk.f_bavail * disk.f_frsize < RESERVE + record_byte_rate(r)*5 ? ENOSPC : 0;
 }
-int record_prepare(recording *r, const char *card) {
-    *r = (recording){.fd=-1, .dir=-1};
+static int prepare(recording *r,const char *card,unsigned rate,capture_format format) {
+    *r = (recording){.fd=-1, .dir=-1,.rate=rate,.format=format};
+    r->sample_bytes=format==PCM_S32?4:format==PCM_S24_PADDED||format==PCM_S24_PACKED?3:2;
+    r->input_bytes=format==PCM_S24_PADDED?4:r->sample_bytes;
     int root = open(card, O_DIRECTORY|O_CLOEXEC|O_RDONLY);
     if (root < 0) return errno;
     int error = 0;
@@ -59,6 +61,13 @@ int record_prepare(recording *r, const char *card) {
     close(root);
     return error;
 }
+int record_prepare(recording *r,const char *card){return prepare(r,card,RATE,PCM_VOICE);}
+int record_prepare_native(recording *r,const char *card,unsigned rate,capture_format format){
+    if(rate<8000||rate>192000||format<PCM_S16||format>PCM_S32){
+        *r=(recording){.dir=-1,.fd=-1};return EINVAL;
+    }
+    return prepare(r,card,rate,format);
+}
 static int create_wav(recording *r) {
     char stamp[24] = "voice";
     time_t t = time(NULL);
@@ -66,8 +75,9 @@ static int create_wav(recording *r) {
     if (localtime_r(&t, &local))
         strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &local);
     for (int i = 0; i <= 999; i++) {
-        if (!i) snprintf(r->name, sizeof r->name, "REC-%s.wav", stamp);
-        else snprintf(r->name, sizeof r->name, "REC-%s-%03d.wav", stamp, i);
+        const char *prefix=record_native(r)?"BT":"REC";
+        if (!i) snprintf(r->name, sizeof r->name, "%s-%s.wav",prefix,stamp);
+        else snprintf(r->name, sizeof r->name, "%s-%s-%03d.wav",prefix,stamp,i);
         r->fd = openat(r->dir, r->name, O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW, 0644);
         if (r->fd >= 0) return header(r);
         if (errno != EEXIST) return errno;
@@ -78,7 +88,7 @@ static int create_wav(recording *r) {
 // Reserve a distinct destination for a verified 8 kHz memo. Never open an
 // existing name for writing, even when a second conversion races us.
 int record_copy_target(recording *r, int dir, const char *name, uint32_t original_bytes) {
-    *r=(recording){.dir=-1,.fd=-1};
+    *r=(recording){.dir=-1,.fd=-1,.rate=RATE,.sample_bytes=2,.input_bytes=2};
     if (!original_bytes || original_bytes%2 || original_bytes/2 > MAX_AUDIO/GROUP)
         return EFBIG;
     if (!*name || strchr(name,'/') || strlen(name)>=sizeof r->name) return EINVAL;
@@ -144,9 +154,50 @@ static int emit(recording *r, const unsigned char *block, size_t n) {
     else r->bytes+=n;
     return e;
 }
+static int checkpoint(recording *r){
+    int error;
+    unsigned second=record_byte_rate(r);
+    if(r->bytes-r->checked>=5*second){
+        if((error=header(r))||(error=space(r)))return error;
+        r->checked=r->bytes;
+        if(r->bytes-r->synced>=30*second){
+            if(fdatasync(r->fd))return errno;
+            r->synced=r->bytes;
+        }
+    }
+    return 0;
+}
+static int append_native(recording *r,const unsigned char *p,size_t n){
+    unsigned in=r->input_bytes*2,out=record_frame_bytes(r);
+    uint32_t limit=0xffff0000u-0xffff0000u%out;
+    if((uint64_t)n+r->native_pending>(uint64_t)(limit-r->bytes)/out*in+in-1)return EFBIG;
+    unsigned char work[8192];size_t used=0;
+    while(n){
+        unsigned take=in-r->native_pending;
+        if(take>n)take=(unsigned)n;
+        memcpy(r->native_carry+r->native_pending,p,take);
+        p+=take;n-=take;r->native_pending+=take;
+        if(r->native_pending!=in)continue;
+        r->native_pending=0;
+        if(r->fd<0){int e=create_wav(r);if(e)return e;}
+        for(unsigned channel=0;channel<2;++channel){
+            const unsigned char *sample=r->native_carry+channel*r->input_bytes;
+            unsigned k=r->sample_bytes;
+            int amplitude=abs((int)(int16_t)(sample[k-2]|((unsigned)sample[k-1]<<8)));
+            if(amplitude>r->peak)r->peak=amplitude;
+            if(amplitude>r->maximum)r->maximum=amplitude;
+            memcpy(work+used,sample,k);used+=k;
+        }
+        ++r->received;
+        if(used+out>sizeof work){int e=emit(r,work,used);if(e)return e;used=0;}
+    }
+    if(used){int e=emit(r,work,used);if(e)return e;}
+    return checkpoint(r);
+}
 int record_append(recording *r, const unsigned char *p, size_t n) {
     if (!n) return 0;
     if (r->dir<0 || r->sealed || r->failed) return EBADF;
+    if(record_native(r))return append_native(r,p,n);
     if (n > (MAX_AUDIO/GROUP-r->received)*2u - (unsigned)r->odd) return EFBIG;
     if (n==1 && !r->odd) { r->carry=*p; r->odd=true; return 0; }
     int error;
@@ -176,15 +227,7 @@ int record_append(recording *r, const unsigned char *p, size_t n) {
         }
     }
     if (used && (error=emit(r,block,used))) return error;
-    if (r->bytes-r->checked>=5*BYTES_SEC) {
-        if ((error=header(r)) || (error=space(r))) return error;
-        r->checked=r->bytes;
-        if (r->bytes-r->synced>=30*BYTES_SEC) {
-            if (fdatasync(r->fd)) return errno;
-            r->synced=r->bytes;
-        }
-    }
-    return 0;
+    return checkpoint(r);
 }
 
 static int same_file(const recording *r, struct stat *st) {

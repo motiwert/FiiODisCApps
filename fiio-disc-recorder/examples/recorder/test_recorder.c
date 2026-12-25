@@ -12,6 +12,7 @@ static char card[]="card-XXXXXX";
 #define ADDRESS "12:34:56:78:90:AB"
 #define MIC "/org/bluealsa/hci0/dev_12_34_56_78_90_AB/hfpag/source"
 #define HSP "/org/bluealsa/hci0/dev_12_34_56_78_90_AB/hspag/source"
+#define RX "/org/bluealsa/hci0/dev_12_34_56_78_90_AB/a2dpsnk/source"
 static void flush(lv_disp_drv_t *d,const lv_area_t *r,lv_color_t *p) {
     (void)r; (void)p;
     lv_disp_flush_ready(d);
@@ -71,6 +72,62 @@ static void check_wav(const char *name,uint32_t bytes) {
     assert(u32(h+32)==0x100004 && !memcmp(h+36,"data",4) && u32(h+40)==bytes);
     assert(!fseek(f,0,SEEK_END) && ftell(f)==44+(long)bytes);
     assert(!fclose(f));
+}
+int wired_preview_file(const recording *r,int progress_fd){
+    unsigned char data[4096];uint32_t sent=0;
+    FILE *out=fopen("wired.raw","wb");if(!out)return EIO;
+    while(sent<r->bytes){
+        size_t n=r->bytes-sent;if(n>sizeof data)n=sizeof data;
+        if(pread(r->fd,data,n,(off_t)44+sent)!=(ssize_t)n||fwrite(data,1,n,out)!=n){fclose(out);return EIO;}
+        sent+=n;
+    }
+    fclose(out);
+    return send(progress_fd,&sent,sizeof sent,MSG_NOSIGNAL)==sizeof sent?0:EIO;
+}
+static void check_native(const recording *r,unsigned rate,unsigned bits,unsigned frames,const unsigned char *expected){
+    assert(!record_check(r));
+    unsigned bytes=frames*2*(bits/8);
+    unsigned char h[44];
+    assert(pread(r->fd,h,44,0)==44&&!memcmp(h,"RIFF",4)&&u32(h+4)==bytes+36);
+    assert(!memcmp(h+8,"WAVEfmt ",8)&&u32(h+16)==16&&u32(h+20)==0x20001);
+    assert(u32(h+24)==rate&&u32(h+28)==rate*2*bits/8&&u32(h+32)==((bits<<16)|2*(bits/8)));
+    assert(!memcmp(h+36,"data",4)&&u32(h+40)==bytes&&r->received==frames&&r->bytes==bytes);
+    unsigned char block[4096];
+    for(unsigned off=0;off<bytes;){
+        unsigned n=bytes-off;if(n>sizeof block)n=sizeof block;
+        assert(pread(r->fd,block,n,44+off)==n&&!memcmp(block,expected+off,n));off+=n;
+    }
+}
+static void native_tests(void){
+    static unsigned char src[4096*8],want[4096*8];
+    recording r;
+    const capture_format formats[]={PCM_S16,PCM_S24_PACKED,PCM_S24_PADDED,PCM_S32};
+    const unsigned rates[]={44100,48000,96000,192000};
+    for(unsigned f=0;f<4;++f)for(unsigned k=0;k<4;++k){
+        assert(!record_prepare_native(&r,card,rates[k],formats[f]));
+        unsigned in=r.input_bytes,out=r.sample_bytes,frames=4096;
+        for(unsigned i=0;i<frames*2;++i)for(unsigned b=0;b<in;++b)
+            src[i*in+b]=(unsigned char)(17*i+53*b+(i%2?83:0));
+        for(unsigned i=0;i<frames*2;++i)memcpy(want+i*out,src+i*in,out);
+        unsigned n=frames*2*in;
+        for(unsigned off=0;off<n;){
+            unsigned take=1+off%19;if(take>n-off)take=n-off;
+            assert(!record_append(&r,src+off,take));off+=take;
+        }
+        assert(!record_append(&r,src,1)); /* discard incomplete final frame */
+        assert(r.native_pending==1&&r.peak>30000&&!strncmp(r.name,"BT-",3));
+        assert(!record_seal(&r));check_native(&r,rates[k],out*8,frames,want);
+        assert(!record_delete(&r));
+    }
+    assert(record_prepare_native(&r,card,0,PCM_S16)==EINVAL);
+    assert(record_prepare_native(&r,card,48000,PCM_VOICE)==EINVAL);
+    assert(!record_prepare_native(&r,card,48000,PCM_S32));
+    assert(!record_append(&r,src,7)&&r.fd<0);
+    assert(!record_finish(&r)&&!r.bytes);
+    assert(!record_prepare_native(&r,card,48000,PCM_S16));
+    assert(record_append(&r,src,UINT32_MAX)==EFBIG);
+    record_abort(&r);
+    puts("Recorder: 16 native stereo format/rate combinations, exact PCM, partial frames, PCM size and invalid formats passed");
 }
 static void storage_tests(void) {
     recording r;
@@ -177,6 +234,51 @@ static void old_tests(void) {
     tap(135,304);wait_state(OLDER);assert(old.input<0);
     tap(180,267);assert(state==HOME);
 }
+static void receiver_gui_tests(void){
+    static unsigned char stereo[48000*4];
+    for(unsigned i=0;i<48000;++i){
+        int16_t l=sample_at(i,48000),r=sample_at(i*2,48000);
+        stereo[4*i]=(uint16_t)l;stereo[4*i+1]=(uint16_t)l>>8;
+        stereo[4*i+2]=(uint16_t)r;stereo[4*i+3]=(uint16_t)r>>8;
+    }
+    FILE *f=fopen("stereo.raw","wb");assert(f&&fwrite(stereo,1,sizeof stereo,f)==sizeof stereo&&!fclose(f));
+    script(RADIO_SCRIPT,
+        "[ \"$1\" = receiver ] || exit 1\n"
+        "read cmd; [ \"$cmd\" = LISTEN ] || exit 2\n"
+        "printf 'STATUS\\tConnect to DISC from sender\\n'\n"
+        "printf 'RECEIVER\\t" ADDRESS "\\t" RX "\\t44100\\tS16_LE\\tSBC\\tPhone\\n'\n"
+        "while read cmd addr; do [ \"$cmd $addr\" = 'CHECK " ADDRESS "' ] || exit 3; "
+        "printf 'RECEIVER\\t" ADDRESS "\\t" RX "\\t48000\\tS16_LE\\tAAC\\tPhone\\n'; done\n");
+    script(PCM_TOOL,"[ \"$1 $2\" = 'open " RX "' ] || exit 1\ncat stereo.raw\nexec sleep 10\n");
+    show(HOME,"");draw();tap(180,218);assert(state==RX_WAIT);snap("receiver-wait.ppm");
+    wait_state(READY);assert(receiver_mode&&pcm_rate==44100&&!strcmp(pcm_codec,"SBC")&&!voice.pid);
+    snap("receiver-ready.ppm");tap(180,254);assert(state==RX_CHECK&&!voice.pid);
+    wait_state(RECORDING);assert(record_native(&clip)&&clip.rate==48000&&!strcmp(pcm_codec,"AAC"));
+    for(unsigned i=0;i<1000&&clip.received<48000;++i){poll_session(monotonic_ms());usleep(1000);}
+    assert(clip.received==48000);live_update(last_paint+90);snap("receiver-recording.ppm");
+    tap(180,284);assert(state==SAVED&&clip.sealed&&!voice.pid);
+    check_native(&clip,48000,16,48000,stereo);snap("receiver-saved.ppm");
+    tap(110,202);assert(state==PLAYING&&preview.wired);wait_state(SAVED);assert(!*message&&!speaker.pid);
+    f=fopen("wired.raw","rb");assert(f);
+    for(unsigned i=0;i<sizeof stereo;++i)assert(fgetc(f)==stereo[i]);
+    assert(fgetc(f)==EOF&&!fclose(f));
+    /* Second native take verifies the format again and preserves the old file. */
+    char first[48];strcpy(first,clip.name);
+    tap(180,258);assert(state==RX_CHECK);wait_state(RECORDING);
+    for(unsigned i=0;i<1000&&clip.received<48000;++i){poll_session(monotonic_ms());usleep(1000);}
+    tap(180,284);assert(state==SAVED&&strcmp(first,clip.name)&&!faccessat(clip.dir,first,F_OK,0));
+    tap(250,202);assert(state==CONFIRM_DELETE);tap(116,265);assert(state==READY);
+    tap(180,313);assert(state==HOME&&!radio.pid);
+    /* Reject wrong device/profile/rate/format without opening PCM. */
+    receiver_mode=true;show(RX_WAIT,"");
+    const char *bad[]={
+        "RECEIVER\t" ADDRESS "\t" MIC "\t48000\tS16_LE\tSBC\tPhone\n",
+        "RECEIVER\t" ADDRESS "\t" RX "\t48000junk\tS16_LE\tSBC\tPhone\n",
+        "RECEIVER\t" ADDRESS "\t" RX "\t48000\tS16_BE\tSBC\tPhone\n",
+        "RECEIVER\t" ADDRESS "\t" RX "\t48000\tS16_LE\tSBC\tExtra\tBad\n"};
+    for(unsigned i=0;i<sizeof bad/sizeof *bad;++i){show(RX_WAIT,"");feed(bad[i],strlen(bad[i]));assert(state==PROBLEM&&!voice.pid);}
+    puts("Recorder: incoming receiver, changed negotiated format, native WAV, wired replay, another take and parser rejection passed");
+}
 static void gui_tests(void) {
     script(RADIO_SCRIPT,
         "read cmd; [ \"$cmd\" = SCAN ] || exit 2\n"
@@ -196,7 +298,7 @@ static void gui_tests(void) {
     fclose(tone);
     build_ui();snap("home.ppm"); assert(state==HOME);
     old_tests();
-    tap(180,259);wait_state(DEVICES);snap("devices.ppm");
+    tap(180,139);wait_state(DEVICES);snap("devices.ppm");
     assert(!voice.pid && total==3);tap(269,248);assert(page==1);
     tap(91,248);assert(page==0);tap(180,110);wait_state(READY);
     assert(!voice.pid && !strcmp(pcm_path,MIC));snap("ready.ppm");
@@ -253,7 +355,7 @@ static void gui_tests(void) {
 }
 int main(void) {
     assert(mkdtemp(card));
-    storage_tests();parser_tests();
+    storage_tests();native_tests();parser_tests();
     lv_init();
     lv_disp_draw_buf_t buf;lv_disp_draw_buf_init(&buf,pixels,NULL,360*360);
     lv_disp_drv_t d;lv_disp_drv_init(&d);
@@ -262,7 +364,7 @@ int main(void) {
     lv_indev_drv_t in;lv_indev_drv_init(&in);
     in.type=LV_INDEV_TYPE_POINTER;in.read_cb=simulate;
     lv_indev_t *input=lv_indev_drv_register(&in);assert(input);
-    gui_tests();
+    gui_tests();receiver_gui_tests();
     lv_indev_delete(input);lv_disp_remove(screen);lv_mem_free(d.draw_ctx);
     puts("Recorder: simulated touch, headset selection, pitch, replay, deletion, conversion and failure tests passed");
     return 0;

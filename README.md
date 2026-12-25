@@ -11,7 +11,7 @@ Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play 
 | [Visualizations](fiio-disc-plasma/) | Interactive plasma, live spectrogram, spectrum analyzer and oscilloscope | [Visualizations ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Visualizations-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 | [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, reference pitches, scales, chords, circle of fifths, Bluetooth playback and headset tuner | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
-| [Recorder](fiio-disc-recorder/) | Record, replay and delete Bluetooth voice memos | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
+| [Recorder](fiio-disc-recorder/) | Record Bluetooth headset voice memos or incoming stereo audio | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
 
 ## Installation
 
@@ -75,9 +75,11 @@ Avoid moving installed app folders. An interrupted copy can leave a partial dest
 
 ![Recorder on a simulated DISC display](fiio-disc-recorder/Recorder.png)
 
-In **Recorder 2.0**, tap **Find headset**, choose a headset and wait for **MIC READY**. Tap **Record**, speak, then tap **Stop & save**. On the **Saved** screen, **Play** sends the memo back to the headset. **Delete** asks for confirmation. **Done** keeps the file and closes the app.
+In **Recorder 3.0**, tap **Headset mic**, choose a headset and wait for **MIC READY**. Tap **Record**, speak, then tap **Stop & save**. On the **Saved** screen, **Play** sends the memo back to the headset. **Delete** asks for confirmation. **Done** keeps the file and closes the app.
 
-Recorder writes 48 kHz stereo WAV files to **Recordings** on the card. The mic still uses the 8 kHz Bluetooth voice channel. If earlier recordings sound too fast on the DISC, tap **Old WAVs → Convert** to make a separate 48 kHz copy. See the [Recorder guide](fiio-disc-recorder/) for installation, storage and testing notes.
+Choose **BT audio receiver** to receive A2DP audio from a phone or PC. Recorder displays the negotiated codec and PCM format, then saves stereo WAV directly at that rate and bit depth. Receiver playback is through wired headphones. Incoming pairing and playback still need a real-device check.
+
+Recorder writes WAV files to **Recordings** on the card. The mic still uses the 8 kHz Bluetooth voice channel, converted to 48 kHz stereo. If earlier recordings sound too fast on the DISC, tap **Old WAVs → Convert** to make a separate 48 kHz copy. See the [Recorder guide](fiio-disc-recorder/) for installation, storage and testing notes.
 
 ## Music and Bluetooth
 
@@ -104,4 +106,4 @@ These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFan
 
 The [MIT License](LICENSE) covers the original code written for these apps. Keep the copyright and permission notices with copies or substantial portions of that code.
 
-Third-party software and fonts have separate terms. The Theremin, Trainer, Visualizations and Toolbox ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.
+Third-party software and fonts have separate terms. The Theremin, Trainer, Visualizations, Recorder and Toolbox ZIPs and the combined download include the SDK’s prebuilt hardware library, `libdisc_hw.so.1`. Check the vendor’s redistribution terms before sharing those packages. See [Third-party notices](THIRD_PARTY_NOTICES.md) for license texts and SDK details.

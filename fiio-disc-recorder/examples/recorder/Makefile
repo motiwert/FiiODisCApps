@@ -17,9 +17,12 @@ CC := $(CROSS_COMPILE)gcc
 LVGL ?= $(THIRD_PARTY)/lvgl
 FREETYPE ?= $(THIRD_PARTY)/freetype
 LV_DRIVERS ?= $(THIRD_PARTY)/lv_drivers
+TINYALSA ?= $(THIRD_PARTY)/tinyalsa
+DISC_HW ?= $(SDK_ROOT)
 
 CPPFLAGS += -I$(LVGL)/include -I$(LVGL)/include/lvgl/src
 CPPFLAGS += -I$(FREETYPE)/include/freetype2
+CPPFLAGS += -I$(TINYALSA)/include/tinyalsa -I$(DISC_HW)/include
 CPPFLAGS += -I$(LV_DRIVERS) -I$(LV_DRIVERS)/display -I$(LV_DRIVERS)/indev
 CPPFLAGS += -D_GNU_SOURCE -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE -D_FILE_OFFSET_BITS=64
 CPPFLAGS += -DMAKE_SCREEN_RESOLUTION=2 -DMAKE_FBIO_WAITFORVSYNC -DLV_MAKE_BY_MIPS
@@ -32,9 +35,10 @@ LDFLAGS += -no-pie -Wl,--dynamic-linker=$(DYNAMIC_LINKER)
 
 TARGET := build/recorder
 PACKAGE_DIR := build/tfcard/apps/recorder
-OBJECTS := build/record.o build/hebrew_20.o build/main.o build/fbdev.o build/evdev.o
+OBJECTS := build/record.o build/wired_preview.o build/hebrew_20.o build/main.o build/fbdev.o build/evdev.o
 
-LIBS := $(LVGL)/lib/liblvgl.a $(FREETYPE)/lib/libfreetype.a
+DISC_HW_LIB := $(DISC_HW)/lib/libdisc_hw.so.1
+LIBS := $(LVGL)/lib/liblvgl.a $(FREETYPE)/lib/libfreetype.a $(DISC_HW_LIB) $(TINYALSA)/lib/libtinyalsa.so
 
 .PHONY: all package clean
 
@@ -43,6 +47,7 @@ all: $(TARGET)
 package: $(TARGET) app.json icon.png
 	mkdir -p $(PACKAGE_DIR)
 	install -m 0755 $(TARGET) $(PACKAGE_DIR)/recorder
+	install -m 0755 $(DISC_HW_LIB) $(PACKAGE_DIR)/libdisc_hw.so.1
 	install -m 0644 app.json $(PACKAGE_DIR)/app.json
 	install -m 0644 headset.sh $(PACKAGE_DIR)/headset.sh
 	install -m 0644 icon.png $(PACKAGE_DIR)/icon.png

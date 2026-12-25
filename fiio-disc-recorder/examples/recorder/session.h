@@ -27,10 +27,13 @@
 #endif
 
 enum screen {HOME, FINDING, DEVICES, PAIRING, RECONNECTING, READY, RECORDING, SAVED, PLAYING, CONFIRM_DELETE, PROBLEM,
-              SEARCH_OLD, OLDER, CONVERTING, COPIED};
+              SEARCH_OLD, OLDER, CONVERTING, COPIED, RX_WAIT, RX_CHECK};
 static enum screen state;
 static bool redraw;
-static char message[112], pcm_path[128];
+static char message[112], pcm_path[128], pcm_codec[24];
+static bool receiver_mode;
+static unsigned pcm_rate;
+static capture_format pcm_format;
 typedef struct { char addr[18], name[112]; bool known; } headset;
 static headset devices[32], selected;
 static int total, page;
@@ -44,7 +47,7 @@ static bool overflow;
 
 static void show(enum screen next, const char *text) {
     // Failed playback reconnection leaves the saved memo available for review.
-    if (state==RECONNECTING && next==PROBLEM) next=SAVED;
+    if ((state==RECONNECTING || (state==RX_CHECK&&clip.sealed)) && next==PROBLEM) next=SAVED;
     state = next;
     snprintf(message, sizeof message, "%s", text);
     redraw = true;
@@ -122,6 +125,13 @@ static bool is_microphone(const char *path) {
     return false;
 }
 
+static bool receiver_path(const char *path,const char *addr){
+    if(!address_ok(addr))return false;
+    char dev[18],wanted[128];
+    for(int i=0;i<18;++i)dev[i]=addr[i]==':'?'_':(char)toupper((unsigned char)addr[i]);
+    snprintf(wanted,sizeof wanted,"/org/bluealsa/hci0/dev_%s/a2dpsnk/source",dev);
+    return !strcmp(wanted,path);
+}
 static bool send_request(const char *command) {
     operation_at=monotonic_ms();
     ssize_t n=send(radio.fd,command,strlen(command),MSG_NOSIGNAL);
@@ -129,6 +139,8 @@ static bool send_request(const char *command) {
     radio_off(); show(PROBLEM,"Bluetooth stopped"); return false;
 }
 static void scan(void) {
+    if (receiver_mode) radio_off();
+    receiver_mode=false;
     record_release(&clip);
     page=total=0; pcm_path[0]=0;
     bool fresh = !radio.pid;
@@ -136,6 +148,15 @@ static void scan(void) {
         show(PROBLEM,"Radio unavailable"); return;
     }
     if (send_request("SCAN\n")) show(FINDING, fresh ? "Starting Bluetooth" : "Searching for headsets");
+}
+static void receive_audio(void){
+    record_release(&clip);
+    radio_off();receiver_mode=true;
+    memset(&selected,0,sizeof selected);pcm_codec[0]=0;pcm_rate=0;pcm_format=PCM_VOICE;
+    if(!spawn_child(&radio,"/bin/sh",RADIO_SCRIPT,"receiver",true)){
+        show(PROBLEM,"Radio unavailable");return;
+    }
+    if(send_request("LISTEN\n"))show(RX_WAIT,"Starting Bluetooth");
 }
 static void connect_selected(enum screen next) {
     char request[40];
@@ -149,13 +170,7 @@ static void choose(int index) {
     connect_selected(PAIRING);
 }
 
-static void device_row(char *row) {
-    char *addr=strsep(&row,"\t"), *pair=strsep(&row,"\t");
-    if (!addr || !pair || !row || total==32 || !address_ok(addr)) return;
-    for (int i=0; i<total; i++) if (!strcmp(devices[i].addr,addr)) return;
-    headset *h=&devices[total++];
-    memcpy(h->addr,addr,18);
-    h->known=!strcmp(pair,"paired");
+static void device_name(headset *h,const char *row) {
     // Do not feed broken UTF-8 or control characters into the screen renderer.
     size_t len=0;
     for (const unsigned char *p=(const unsigned char *)row; *p; ) {
@@ -168,15 +183,45 @@ static void device_row(char *row) {
         memcpy(h->name+len,p,chars); len+=chars; p+=chars;
     }
     h->name[len]=0;
-    if (!len) strcpy(h->name,addr);
+    if (!len) strcpy(h->name,h->addr);
+}
+static void device_row(char *row) {
+    char *addr=strsep(&row,"\t"), *pair=strsep(&row,"\t");
+    if (!addr || !pair || !row || total==32 || !address_ok(addr)) return;
+    for (int i=0;i<total;i++) if (!strcmp(devices[i].addr,addr)) return;
+    headset *h=&devices[total++];memcpy(h->addr,addr,18);
+    h->known=!strcmp(pair,"paired");device_name(h,row);
 }
 static void play_memo(void);
+static void open_capture(void);
+static bool parse_receiver(char *s){
+    char *addr=strsep(&s,"\t"),*path=strsep(&s,"\t"),*rate=strsep(&s,"\t"),
+        *format=strsep(&s,"\t"),*codec=strsep(&s,"\t");
+    if(!addr||!path||!rate||!format||!codec||!s||strchr(s,'\t')||!receiver_path(path,addr))return false;
+    if(state==RX_CHECK&&strcmp(addr,selected.addr))return false;
+    if(!*rate||strlen(rate)>6||strspn(rate,"0123456789")!=strlen(rate))return false;
+    unsigned hz=(unsigned)atoi(rate);
+    if(hz<8000||hz>192000)return false;
+    capture_format f=!strcmp(format,"S16_LE")?PCM_S16:!strcmp(format,"S24_3LE")?PCM_S24_PACKED:
+        !strcmp(format,"S24_LE")?PCM_S24_PADDED:!strcmp(format,"S32_LE")?PCM_S32:PCM_VOICE;
+    if(f==PCM_VOICE||strlen(codec)>=sizeof pcm_codec||
+       strspn(codec,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._+-")!=strlen(codec))return false;
+    strcpy(selected.addr,addr);device_name(&selected,s);selected.known=true;
+    strcpy(pcm_path,path);pcm_rate=hz;pcm_format=f;strcpy(pcm_codec,*codec?codec:"A2DP");
+    return true;
+}
 static void handle_line(char *s) {
     char *tag=strsep(&s,"\t");
     bool connecting=state==PAIRING || state==RECONNECTING;
-    if (!s || (!connecting && state!=FINDING)) return;
+    bool receiving=state==RX_WAIT||state==RX_CHECK;
+    if (!s || (!connecting && state!=FINDING&&!receiving)) return;
     if (!strcmp(tag,"STATUS")) show(state,s);
-    else if (!strcmp(tag,"ERROR")) show(PROBLEM,s);
+    else if (!strcmp(tag,"ERROR")) {if(receiving)pcm_path[0]=0;show(PROBLEM,s);}
+    else if(receiving&&!strcmp(tag,"RECEIVER")){
+        if(!receiver_mode||!parse_receiver(s)){pcm_path[0]=0;show(PROBLEM,"Invalid stereo PCM");return;}
+        if(state==RX_CHECK)open_capture();
+        else show(READY,"");
+    }
     else if (state==FINDING && !strcmp(tag,"DEVICE")) device_row(s);
     else if (state==FINDING && !strcmp(tag,"LIST")) {
         if (total) show(DEVICES,"");
@@ -217,12 +262,20 @@ static void delete_memo(void) {
 }
 
 static void start_recording(void) {
-    if ((state!=READY && state!=SAVED) || !radio.pid || !is_microphone(pcm_path)) return;
+    if ((state!=READY && state!=SAVED) || !radio.pid) return;
+    if(receiver_mode){
+        if(!receiver_path(pcm_path,selected.addr))return;
+        char request[40];snprintf(request,sizeof request,"CHECK\t%s\n",selected.addr);
+        show(RX_CHECK,"Checking audio format");send_request(request);return;
+    }
+    if(is_microphone(pcm_path))open_capture();
+}
+static void open_capture(void) {
     record_release(&clip);
-    int err=record_prepare(&clip,CARD_ROOT);
+    int err=receiver_mode?record_prepare_native(&clip,CARD_ROOT,pcm_rate,pcm_format):record_prepare(&clip,CARD_ROOT);
     if (err) { show(PROBLEM,storage_message(err)); return; }
     if (!spawn_child(&voice,PCM_TOOL,"open",pcm_path,false)) {
-        record_finish(&clip); show(PROBLEM,"Mic did not start"); return;
+        record_finish(&clip); show(PROBLEM,receiver_mode?"Audio did not start":"Mic did not start"); return;
     }
     last_sample=monotonic_ms();
     show(RECORDING,"");
@@ -246,15 +299,15 @@ static void drain_audio(uint32_t now) {
         ssize_t size=read(voice.fd,buffer,sizeof buffer);
         if (size<0 && (errno==EAGAIN || errno==EINTR)) break;
         if (size<=0) {
-            finish(clip.received ? "Mic disconnected" : "Mic did not open");
+            finish(clip.received ? (receiver_mode?"Source disconnected":"Mic disconnected") : (receiver_mode?"Audio did not open":"Mic did not open"));
             pcm_path[0]=0; return;
         }
         last_sample=now;
         int error=record_append(&clip,buffer,(size_t)size);
         if (error) { finish(storage_message(error)); pcm_path[0]=0; return; }
     }
-    if (now-last_sample >= (clip.received ? 5000u : 12000u)) {
-        finish(clip.received ? "Mic stalled" : "No headset audio"); pcm_path[0]=0;
+    if (now-last_sample >= (clip.received ? 5000u : receiver_mode?30000u:12000u)) {
+        finish(clip.received ? (receiver_mode?"Source stalled":"Mic stalled") : (receiver_mode?"No Bluetooth audio":"No headset audio")); pcm_path[0]=0;
     }
 }
 static void poll_session(uint32_t now) {
@@ -268,12 +321,12 @@ static void poll_session(uint32_t now) {
     if (n>0) feed(data,(size_t)n);
     else if (n==0 || (errno!=EAGAIN && errno!=EINTR)) {
         if (state==RECORDING) finish("Bluetooth stopped");
-        if (state==PLAYING) end_preview("Bluetooth stopped");
-        if (state!=SAVED && state!=CONFIRM_DELETE && state!=PROBLEM) show(PROBLEM,"Bluetooth stopped");
+        if (state==PLAYING && !record_native(&clip)) end_preview("Bluetooth stopped");
+        if (state!=SAVED && state!=CONFIRM_DELETE && state!=PROBLEM && !(state==PLAYING&&record_native(&clip))) show(PROBLEM,"Bluetooth stopped");
         radio_off();
         if (state==SAVED) redraw=true;
     }
-    if ((state==FINDING || state==PAIRING || state==RECONNECTING) && now-operation_at>75000u) {
+    if ((state==RX_WAIT&&now-operation_at>180000u) || ((state==FINDING || state==PAIRING || state==RECONNECTING || state==RX_CHECK) && now-operation_at>75000u)) {
         radio_off(); show(PROBLEM,"Bluetooth timed out");
     }
 }

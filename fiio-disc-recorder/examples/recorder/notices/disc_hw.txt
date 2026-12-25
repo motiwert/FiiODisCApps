@@ -1,0 +1,7 @@
+libdisc_hw.so.1 is a prebuilt binary supplied by the SNOWSKY DISC SDK:
+https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application
+
+The Recorder uses its public DAC interface for wired review of incoming
+stereo recordings. This repository does not provide the library source
+or grant redistribution rights to this library. Verify the vendor's
+terms before redistributing it.
