@@ -1,6 +1,6 @@
 # Visualizations for FiiO SNOWSKY DISC
 
-Visualizations (formerly Plasma) plays music from your TF card and displays four live views. Choose a track with **Open**, then tap the view name to switch modes without restarting playback.
+Visualizations (formerly Plasma) plays music from your TF card and displays four live views. Choose a track with **Open music**, then tap the view name to switch modes without restarting playback.
 
 ![Visualizations on a simulated DISC display](Visualizations.png)
 
@@ -13,13 +13,13 @@ Visualizations (formerly Plasma) plays music from your TF card and displays four
 - **Spectrum analyzer** — Live logarithmically spaced frequency bars with peak indicators and a dBFS scale. Stereo power is combined without canceling opposing channel phases.
 - **Oscilloscope** — Displays the left (mint) and right (amber) audio waveforms on a 20 ms time window; a rising zero crossing helps stabilize periodic signals.
 
-Tap a view to show or hide controls. Controls automatically hide during playback. Volume affects playback, not the displayed decoded sample levels. The frequency views use a 4096-point Hann-windowed FFT and cover approximately 40 Hz to the lower of 20 kHz and Nyquist. For very high sample rates, the analysis-only PCM is averaged to at most 48 kHz, so the graphs are approximate rather than calibrated measurement instruments. Samples are never written to another file or sent to a service.
+Tap a view to show controls; tap **Show visual** to hide them. Swipe up on the controls for Bluetooth, volume and Exit. Swipe down to return to playback. Controls automatically hide during playback. Volume affects playback, not the displayed decoded sample levels. The frequency views use a 4096-point Hann-windowed FFT and cover approximately 40 Hz to the lower of 20 kHz and Nyquist. For very high sample rates, the analysis-only PCM is averaged to at most 48 kHz, so the graphs are approximate rather than calibrated measurement instruments. Samples are never written to another file or sent to a service.
 
 ## Install or update
 
 Use DISC firmware with third-party app support. Extract the ZIP to the TF card root, overwriting the existing `apps/plasma` files if updating. Open `apps/plasma/app.json` in File Browser and confirm installation. The internal folder/executable remains `plasma` to make this an upgrade rather than a separate app. The launcher name is now **Visualizations**. Preserve `.last-bt` to keep the saved Bluetooth receiver.
 
-For Bluetooth output, tap the Bluetooth icon before choosing a song. Start at low volume. The Plasma view contains flickering light; avoid it if sensitive to flashing visuals.
+For Bluetooth output, swipe up on the controls and tap Bluetooth before choosing a song. Start at low volume. The Plasma view contains flickering light; avoid it if sensitive to flashing visuals.
 
 The build and simulated touchscreen, stereo FFT, scrolling history, waveform, and audio playback tests pass. The visualization DSP and capture tests also pass under MIPS emulation with the V2.73 firmware loader. Physical-device rendering performance and Bluetooth latency still need testing.
 

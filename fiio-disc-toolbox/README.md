@@ -14,6 +14,10 @@ Extract the ZIP to the TF card root, merge the `apps` directory and open
 Start with wired headphones off your ears and low volume. Use the Back button
 or the DISC's long-press exit. The stock player is not modified.
 
+## Swipe navigation
+
+Swipe up on the home screen for Circle of fifths, BT tuner, Bluetooth, and Exit. Within a tool, swipe up/down between its control pages. Metronome separates tempo/start from rhythm and volume; Tuning whistle separates instrument/sound, direct note selection, octave and reference options; Scales and Chords separate selectors, diagrams and options; BT tuner has a second calibration page. Back returns to the tool menu.
+
 ## Tools
 
 - **Metronome:** 20–300 BPM; tap tempo, 1–12 beats per bar, subdivisions 1–4,
@@ -43,7 +47,7 @@ No audio files are created or changed.
 ## Bluetooth audio
 
 1. Put the receiver in pairing mode and start at low volume.
-2. Tap **Bluetooth** on the Toolbox home screen, select the speaker or headphones, wait for Connected, then tap Back.
+2. Swipe up from the Toolbox home screen and tap **Bluetooth**, select the speaker or headphones, wait for Connected, then tap Back.
 3. Start the metronome, tuning whistle, scale drill or chord preview. The volume control shows **BT** and uses a separate 0–10 wireless level. The last successful playback connection is remembered on the card; reopen Bluetooth to reconnect.
 4. Disconnect or switch Bluetooth off before using wired output. A failed wireless stream does not automatically switch to the jack.
 
@@ -51,10 +55,10 @@ A2DP output has transport latency; wired audio is preferable for low-latency met
 
 ## BT tuner (headset microphone)
 
-1. From the Toolbox home screen, open **Bluetooth**, connect your headset and wait for **Connected**. Tap Back.
-2. Open **BT tuner**. It reuses the connected headset and opens its HFP/HSP microphone automatically, without another scan or pairing. If no headset is connected, it displays **Bluetooth not connected** with a shortcut to the Bluetooth menu. A2DP-only speakers do not provide a microphone.
+1. Swipe up from the Toolbox home screen and open **Bluetooth**, connect your headset and wait for **Connected**. Tap Back.
+2. Swipe up from Home and open **BT tuner**. It reuses the connected headset and opens its HFP/HSP microphone automatically, without another scan or pairing. If no headset is connected, it displays **Bluetooth not connected** with a shortcut to the Bluetooth menu. A2DP-only speakers do not provide a microphone.
 3. Play one sustained note near the headset mic. The display shows the note, measured frequency, signed cents and a flat/center/sharp meter. Within ±5 cents it shows **In tune**.
-4. Tap the mode to cycle through Chromatic, Guitar and Violin. Guitar and violin modes target the nearest standard open string; chromatic targets the nearest semitone. Use the A4 minus/plus buttons to calibrate the reference (415–466 Hz).
+4. Tap the mode to cycle through Chromatic, Guitar and Violin. Guitar and violin modes target the nearest standard open string; chromatic targets the nearest semitone. Swipe up to use the A4 minus/plus buttons to calibrate the reference (415–466 Hz).
 5. **Pause** stops microphone capture; **Listen** resumes on the same link. **Back** closes capture without deliberately disconnecting the headset. Playback stops while tuning; headset-specific profile compatibility needs physical testing.
 
 The tuner accepts mono S16_LE HFP/HSP audio at 8 or 16 kHz and analyzes samples locally using YIN with fractional-period refinement (tested approximately A1–E6). It is a monophonic tuner. Headset noise suppression and call-audio bandwidth may affect accuracy; no microphone audio is saved, played back, or transmitted elsewhere.

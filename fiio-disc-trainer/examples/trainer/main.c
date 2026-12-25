@@ -80,9 +80,11 @@ static volatile sig_atomic_t done;
 static void quit(int sig){ (void)sig; done=1; }
 #include "browser.h"
 #include "drag.h"
+#include "swipe_deck.h"
 static Listing files,browse;
 static size_t offset,index_now;
 static bool all;
+static lv_obj_t *panel_parent,*trainer_deck;
 static lv_obj_t *player,*picker,*export_screen,*export_name,*export_detail,*export_progress_label,*export_start_label,*export_back_label,*rows[5],*folder,*page_label,*filter;
 static int speed=100, pitch, volume=4;
 static disc_hw_audio *dac;
@@ -318,7 +320,7 @@ static void clicked(lv_event_t *ev){
 }
 
 static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
-    lv_obj_t *parent=lv_scr_act();
+    lv_obj_t *parent=panel_parent?panel_parent:lv_scr_act();
     if(id>=0){
         parent=lv_btn_create(parent);
         buttons[id]=parent;
@@ -334,13 +336,13 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
         lv_obj_set_style_shadow_width(parent,0,0);
         lv_obj_set_style_pad_all(parent,0,0);
         bool repeat=id==DOWN||id==UP||id==FAST||id==SLOW;
-        lv_obj_add_event_cb(parent,clicked,repeat?LV_EVENT_PRESSED:LV_EVENT_CLICKED,(void *)(intptr_t)id);
+        lv_obj_add_event_cb(parent,clicked,LV_EVENT_CLICKED,(void *)(intptr_t)id);
         if(repeat) lv_obj_add_event_cb(parent,clicked,LV_EVENT_LONG_PRESSED_REPEAT,(void *)(intptr_t)id);
     }
     lv_obj_t *l=lv_label_create(parent);
     lv_label_set_text(l,caption);
     bool center=id==RESET||id==NORMAL;
-    lv_obj_set_style_text_font(l,center?&lv_font_montserrat_24:h==14||id==FILTER||id==SAVE||id==OPEN||id==EXIT_APP?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
+    lv_obj_set_style_text_font(l,center?&lv_font_montserrat_24:h==14||id==FILTER?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
     unsigned fg=id==PLAY?0x081721:id==RESET||id==DOWN||id==UP||id==OPEN?0x76f4d1:
         id==NORMAL||id==SLOW||id==FAST?0xd2baff:h==14?0xaac2dc:0xf5f8ff;
     lv_obj_set_style_text_color(l,lv_color_hex(fg),0);
@@ -349,8 +351,8 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
         lv_label_set_text(title,id==RESET?"PITCH":"SPEED");
         lv_obj_set_style_text_font(title,&lv_font_montserrat_14,0);
         lv_obj_set_style_text_color(title,lv_color_hex(fg),0);
-        lv_obj_align(title,LV_ALIGN_LEFT_MID,15,0);
-        lv_obj_align(l,LV_ALIGN_RIGHT_MID,-14,0);
+        lv_obj_align(title,LV_ALIGN_CENTER,0,-15);
+        lv_obj_align(l,LV_ALIGN_CENTER,0,11);
         return l;
     }
     lv_obj_align(l,LV_ALIGN_CENTER,id>=0?0:x,id>=0?0:y);
@@ -360,33 +362,43 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
 static void build_ui(void){
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(0x0b1220),0);
     lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);
-    item("Exit",-78,-130,49,37,EXIT_APP);
-    item(LV_SYMBOL_BLUETOOTH,-26,-130,47,37,BT);
-    item("Open",26,-130,49,37,OPEN);
-    item("Save",78,-130,49,37,SAVE);
-    track=item("Trainer",0,-95,0,20,-1);
+    player=lv_scr_act();trainer_deck=swipe_deck(player);
+    panel_parent=swipe_panel(trainer_deck,0);
+    item("Trainer",0,-132,0,20,-1);
+    track=item("Choose a track",0,-96,0,20,-1);
     names14=lv_font_montserrat_14; names14.fallback=&hebrew_14;
     names20=lv_font_montserrat_20; names20.fallback=&hebrew_20;
-    filename_style(track,&names20);
-    lv_obj_set_width(track,248);
+    filename_style(track,&names20);lv_obj_set_width(track,250);
     lv_label_set_long_mode(track,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(track,LV_TEXT_ALIGN_CENTER,0);
-    key_label=item("Key: --",0,-72,0,14,-1);
+    key_label=item("Key: --",0,-66,0,14,-1);
     lv_obj_set_style_text_color(key_label,lv_color_hex(0xffc276),0);
-    item(LV_SYMBOL_MINUS,-119,-39,56,44,DOWN);
-    value=item("0",0,-39,168,44,RESET);
-    item(LV_SYMBOL_PLUS,119,-39,56,44,UP);
-    item(LV_SYMBOL_MINUS,-119,9,56,44,SLOW);
-    tempo_label=item("100%",0,9,168,44,NORMAL);
-    item(LV_SYMBOL_PLUS,119,9,56,44,FAST);
-    state=item("",0,41,0,14,-1);
-    item(LV_SYMBOL_PREV,-100,76,56,50,PREV);
-    play=item("Play",0,76,128,50,PLAY);
-    item(LV_SYMBOL_NEXT,100,76,56,50,NEXT);
-    item(LV_SYMBOL_MINUS,-65,130,46,44,QUIETER);
-    vol=item("",0,130,0,20,-1);
-    item(LV_SYMBOL_PLUS,65,130,46,44,LOUDER);
-    player=lv_scr_act();
+    item("Open track",0,-20,238,60,OPEN);
+    item(LV_SYMBOL_PREV,-105,55,68,60,PREV);
+    play=item("Play",0,55,130,60,PLAY);
+    item(LV_SYMBOL_NEXT,105,55,68,60,NEXT);
+    state=item("",0,103,0,14,-1);
+    swipe_hint(panel_parent,"Swipe up: pitch & tempo",0xaac2dc);
+    panel_parent=swipe_panel(trainer_deck,1);
+    item("Pitch & tempo",0,-130,0,20,-1);
+    item(LV_SYMBOL_MINUS,-109,-67,64,65,DOWN);
+    value=item("0",0,-67,142,65,RESET);
+    item(LV_SYMBOL_PLUS,109,-67,64,65,UP);
+    item(LV_SYMBOL_MINUS,-109,12,64,65,SLOW);
+    tempo_label=item("100%",0,12,142,65,NORMAL);
+    item(LV_SYMBOL_PLUS,109,12,64,65,FAST);
+    item("Save MP3",0,91,210,59,SAVE);
+    swipe_hint(panel_parent,"Swipe up: audio output",0xaac2dc);
+    panel_parent=swipe_panel(trainer_deck,2);
+    item("Audio output",0,-129,0,20,-1);
+    item("Bluetooth",0,-74,228,60,BT);
+    item(LV_SYMBOL_MINUS,-105,5,66,64,QUIETER);
+    vol=item("",0,5,0,20,-1);
+    item(LV_SYMBOL_PLUS,105,5,66,64,LOUDER);
+    item("Exit Trainer",0,87,196,58,EXIT_APP);
+    swipe_hint(panel_parent,"Swipe down: pitch & tempo",0xaac2dc);
+    panel_parent=NULL;
+    swipe_go(trainer_deck,0);
     export_screen=lv_obj_create(NULL);
     lv_scr_load(export_screen);
     lv_obj_clear_flag(export_screen,LV_OBJ_FLAG_SCROLLABLE);
@@ -399,22 +411,22 @@ static void build_ui(void){
     lv_obj_set_style_text_align(export_name,LV_TEXT_ALIGN_CENTER,0);
     export_detail=item("",0,-10,0,14,-1);
     export_progress_label=item("",0,35,0,14,-1);
-    export_start_label=item("Save",0,79,144,45,EXPORT_START);
-    export_back_label=item("Back",0,129,145,40,EXPORT_BACK);
+    export_start_label=item("Save",0,67,190,58,EXPORT_START);
+    export_back_label=item("Back",0,128,164,49,EXPORT_BACK);
     picker=lv_obj_create(NULL);
     lv_scr_load(picker);
     lv_obj_clear_flag(picker,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(picker,lv_color_hex(0x0b1220),0);
-    item(LV_SYMBOL_LEFT " Back",-46,-132,100,44,CANCEL);
-    item(LV_SYMBOL_UP " Up",54,-132,84,44,PARENT);
+    item(LV_SYMBOL_LEFT " Back",-52,-132,100,46,CANCEL);
+    item(LV_SYMBOL_UP " Up",52,-132,94,46,PARENT);
     folder=item("TF card",0,-96,0,14,-1);
     filename_style(folder,&names14);
     lv_obj_set_width(folder,250);
     lv_label_set_long_mode(folder,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(folder,LV_TEXT_ALIGN_CENTER,0);
-    begin_list(6,44,&offset,&browse.count,show_page);
+    begin_list(6,46,&offset,&browse.count,show_page);
     for(int i=0;i<5;i++){
-        rows[i]=item("",0,-62+45*i,292,41,ROW+i);
+        rows[i]=item("",0,-62+45*i,292,44,ROW+i);
         attach_row(buttons[ROW+i],i,0,0);
         icons[i]=lv_label_create(buttons[ROW+i]);
         lv_obj_set_style_text_font(icons[i],&lv_font_montserrat_20,0);

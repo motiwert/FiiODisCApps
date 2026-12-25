@@ -344,7 +344,7 @@ static lv_obj_t *item(const char *s,int x,int y,int w,int h,int id,unsigned colo
     lv_obj_align(l,LV_ALIGN_CENTER,id?0:x,id?0:y);return l;
 }
 static void title(const char *s,int y){item(s,0,y,252,0,0,MINT,false);}
-static void back(void){item(LV_SYMBOL_LEFT " Back",0,-131,114,43,BACK,PANEL,false);}
+static void back(void){item(LV_SYMBOL_LEFT " Back",0,-131,126,48,BACK,PANEL,false);}
 static void pages(bool less,bool more,int y,const char *s){
     if(less)item(LV_SYMBOL_LEFT,-90,y,54,40,PREV,PANEL,false);
     if(more)item(LV_SYMBOL_RIGHT,90,y,54,40,NEXT,PANEL,false);
@@ -365,32 +365,28 @@ static void paint_files(void){
     place_rows();
 }
 static void home(void){
-    item("Exit",-72,-129,61,41,EXIT,PANEL,false);
-    item(LV_SYMBOL_LIST,0,-129,60,41,TOOLS_BTN,PANEL,false);
-    if(strcmp(list.dir,ROOT))item(LV_SYMBOL_UP,72,-129,61,41,UP,PANEL,false);
-    else item(LV_SYMBOL_HOME,72,-129,61,41,REFRESH,PANEL,false);
+    item("Exit",-72,-129,66,46,EXIT,PANEL,false);
+    item(LV_SYMBOL_LIST,0,-129,66,46,TOOLS_BTN,PANEL,false);
+    if(strcmp(list.dir,ROOT))item(LV_SYMBOL_UP,72,-129,66,46,UP,PANEL,false);
+    else item(LV_SYMBOL_HOME,72,-129,66,46,REFRESH,PANEL,false);
     title(!strcmp(list.dir,ROOT)?"TF card":leaf(list.dir),-92);
-    begin_list(8,42,&first,&list.count,paint_files);
+    begin_list(8,44,&first,&list.count,paint_files);
     for(int i=0;i<5;i++){
-        lv_obj_t *l=names[i]=item("",-24,0,244,39,ROW+i,PANEL,false);
-        attach_row(lv_obj_get_parent(l),i,0,-24);
-        lv_obj_set_width(l,194);lv_obj_align(l,LV_ALIGN_LEFT_MID,39,0);
+        lv_obj_t *l=names[i]=item("",-24,0,234,42,ROW+i,PANEL,false);
+        attach_row(lv_obj_get_parent(l),i,0,-29);
+        lv_obj_set_width(l,184);lv_obj_align(l,LV_ALIGN_LEFT_MID,39,0);
         lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_LEFT,0);
         lv_obj_t *icon=symbols[i]=lv_label_create(lv_obj_get_parent(l));
         lv_obj_set_style_text_font(icon,&names20,0);
         lv_obj_align(icon,LV_ALIGN_LEFT_MID,10,0);
-        lv_obj_t *more=item("...",124,0,43,39,MORE+i,0x28435a,false);
-        attach_row(lv_obj_get_parent(more),i,1,124);
+        lv_obj_t *more=item("...",120,0,52,42,MORE+i,0x28435a,false);
+        attach_row(lv_obj_get_parent(more),i,1,120);
     }
     if(!list.count)title("Empty folder",0);
-    if(list.count>4){
-        item(LV_SYMBOL_LEFT,-90,107,54,40,PREV,PANEL,false);
-        item(LV_SYMBOL_RIGHT,90,107,54,40,NEXT,PANEL,false);
-    }
-    range_label=item("",0,106,120,0,0,WHITE,true);
+    range_label=item("",0,103,120,0,0,WHITE,true);
     paint_files();
-    if(*clip)item(clipop==MOVE?"Move here":"Paste",0,141,136,40,PASTE,MINT,false);
-    else item("+ Folder",0,141,128,40,MKDIR,MINT,false);
+    if(*clip)item(clipop==MOVE?"Move here":"Paste",0,141,150,44,PASTE,MINT,false);
+    else item("+ Folder",0,141,144,44,MKDIR,MINT,false);
 }
 static void editor(void){
     const char *labels[]={"Create","Rename","Paste","Move","Done"};
@@ -470,12 +466,12 @@ static void draw(void){
                 (unsigned long long)v.f_bavail*v.f_frsize/1048576);
             item(info,0,-55,275,0,0,WHITE,true);
         }
-        item("+ New folder",0,-10,205,44,MKDIR,MINT,false);
-        item("TF root",-65,44,119,44,ROOT_BTN,PANEL,false);
-        item("Refresh",65,44,119,44,REFRESH,PANEL,false);
+        item("+ New folder",0,-10,226,54,MKDIR,MINT,false);
+        item("TF root",-65,44,126,52,ROOT_BTN,PANEL,false);
+        item("Refresh",65,44,126,52,REFRESH,PANEL,false);
         if(*clip){
             item(leaf(clip),0,90,245,0,0,GOLD,true);
-            item("Clear clipboard",0,131,154,39,CLEAR_CLIP,PANEL,true);
+            item("Clear clipboard",0,131,178,46,CLEAR_CLIP,PANEL,true);
         }
         break;}
     case ACTIONS:{
@@ -490,14 +486,14 @@ static void draw(void){
             item(info,0,-54,288,0,0,WHITE,true);
         }
         if(!e.folder&&image_file(leaf(e.path)))
-            item("View image",0,-9,222,46,VIEW_IMAGE,MINT,false);
+            item("View image",0,-9,242,54,VIEW_IMAGE,MINT,false);
         else if(!e.folder&&mp3_file(leaf(e.path)))
-            item("Edit MP3 tags",0,-9,222,46,EDIT_TAGS,MINT,false);
-        else item(e.folder?"Open folder":"View text",0,-9,222,46,e.folder?ENTER:READ,MINT,false);
-        item("Copy",-64,47,117,46,COPY_BTN,PANEL,false);
-        item("Move",64,47,117,46,MOVE_BTN,PANEL,false);
-        item("Rename",-61,101,112,44,RENAME_BTN,PANEL,false);
-        item("Delete",61,101,112,44,DELETE_BTN,RED,false);
+            item("Edit MP3 tags",0,-9,242,54,EDIT_TAGS,MINT,false);
+        else item(e.folder?"Open folder":"View text",0,-9,242,54,e.folder?ENTER:READ,MINT,false);
+        item("Copy",-64,47,124,53,COPY_BTN,PANEL,false);
+        item("Move",64,47,124,53,MOVE_BTN,PANEL,false);
+        item("Rename",-65,106,124,53,RENAME_BTN,PANEL,false);
+        item("Delete",65,106,124,53,DELETE_BTN,RED,false);
         break;}
     case CONFIRM_DELETE:{
         Entry e=list.entries[selected];
@@ -505,8 +501,8 @@ static void draw(void){
         item(leaf(e.path),0,-54,296,0,0,WHITE,false);
         item("This cannot be undone.",0,-15,284,0,0,GOLD,true);
         // A repeated tap in the same place as Delete on the menu cancels.
-        item("Delete",0,35,166,46,DELETE_OK,RED,false);
-        item("Cancel",0,101,180,48,BACK,MINT,false);
+        item("Delete",0,35,188,56,DELETE_OK,RED,false);
+        item("Cancel",0,101,194,56,BACK,MINT,false);
         break;}
     case EDIT:editor();break;
     case TAGS:tag_editor();break;

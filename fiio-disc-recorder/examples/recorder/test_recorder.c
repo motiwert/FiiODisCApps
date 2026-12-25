@@ -43,6 +43,13 @@ static void tap(int x,int y) {
     down=true;advance();down=false;advance();
     if (redraw) draw();
 }
+static void swipe_vertical(bool up){
+    touch=(lv_point_t){180,up?280:80};down=true;advance();
+    for(int i=1;i<=5;++i){touch.y=up?280-40*i:80+40*i;advance();}
+    down=false;advance();for(int i=0;i<9;++i)advance();
+    if(redraw)draw();
+}
+static void swipe_more(void){swipe_vertical(true);assert(state==HOME&&swipe_position(rec_deck)==1);}
 static void wait_state(enum screen what) {
     uint32_t start=monotonic_ms();
     while (state!=what && monotonic_ms()-start<3000) {
@@ -217,11 +224,11 @@ static void old_tests(void) {
     f=fopen(original,"wb");assert(f && fwrite(v1,1,sizeof v1,f)==sizeof v1 && !fclose(f));
     assert(old_name("REC-voice-002.wav") && !old_name("REC-20260101-010101-48k.wav"));
     assert(!old_name("REC-20260101-0101.wav") && !old_name("voice.wav"));
-    tap(135,304);wait_state(OLDER);assert(old.input>=0);snap("old.ppm");
+    swipe_more();tap(180,139);wait_state(OLDER);assert(old.input>=0);snap("old.ppm");
     tap(180,246);assert(state==CONVERTING);poll_session(monotonic_ms());
     assert(old.done==4096 && !access(copy,F_OK));progress_update();snap("converting.ppm");
     tap(180,287);assert(state==HOME && access(copy,F_OK) && !access(original,F_OK));
-    tap(135,304);wait_state(OLDER);assert(old.input>=0);
+    swipe_more();tap(180,139);wait_state(OLDER);assert(old.input>=0);
     f=fopen(copy,"wb");assert(f && fputc(42,f)==42 && !fclose(f));
     tap(180,246);assert(state==OLDER && strstr(message,"exists"));
     f=fopen(copy,"rb");assert(f && fgetc(f)==42 && !fclose(f) && !unlink(copy));
@@ -231,7 +238,7 @@ static void old_tests(void) {
     for(size_t i=0;i<sizeof v1;i++) assert(fgetc(f)==v1[i]);
     assert(fgetc(f)==EOF && !fclose(f));
     tap(180,301);assert(state==HOME);
-    tap(135,304);wait_state(OLDER);assert(old.input<0);
+    swipe_more();tap(180,139);wait_state(OLDER);assert(old.input<0);
     tap(180,267);assert(state==HOME);
 }
 static void receiver_gui_tests(void){
@@ -299,8 +306,8 @@ static void gui_tests(void) {
     build_ui();snap("home.ppm"); assert(state==HOME);
     old_tests();
     tap(180,139);wait_state(DEVICES);snap("devices.ppm");
-    assert(!voice.pid && total==3);tap(269,248);assert(page==1);
-    tap(91,248);assert(page==0);tap(180,110);wait_state(READY);
+    assert(!voice.pid && total==3);swipe_vertical(true);assert(state==DEVICES&&page==1);
+    swipe_vertical(false);assert(state==DEVICES&&page==0);tap(180,110);wait_state(READY);
     assert(!voice.pid && !strcmp(pcm_path,MIC));snap("ready.ppm");
     tap(180,254);assert(state==RECORDING && voice.pid);
     for(int i=0;i<1000 && clip.received<8000;i++) {usleep(2000);poll_session(monotonic_ms());}

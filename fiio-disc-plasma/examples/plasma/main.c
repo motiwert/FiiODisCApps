@@ -78,16 +78,18 @@ static volatile sig_atomic_t done;
 static void quit(int sig){ (void)sig; done=1; }
 #include "browser.h"
 #include "drag.h"
+#include "swipe_deck.h"
 static Listing files,browse;
 static size_t offset,index_now;
 static bool all;
+static lv_obj_t *panel_parent,*visual_deck;
 static lv_obj_t *player,*picker,*rows[5],*folder,*page_label,*filter;
 static int volume=4;
 static disc_hw_audio *dac;
 static lv_obj_t *track,*state,*play,*vol;
 static const char *error;
 static int bt_volume=4;
-enum { EXIT_APP, BT, PREV, NEXT, PLAY, QUIETER, LOUDER, MODE_PICK, MODE_PLASMA, MODE_SPECTROGRAM, MODE_SPECTRUM, MODE_SCOPE, MODE_BACK, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+enum { EXIT_APP, BT, PREV, NEXT, PLAY, QUIETER, LOUDER, MODE_PICK, MODE_PLASMA, MODE_SPECTROGRAM, MODE_SPECTRUM, MODE_SCOPE, MODE_BACK, HIDE, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
 static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
@@ -109,6 +111,7 @@ static lv_point_t point,origin;
 static uint32_t start_touch,activity,last_frame;
 static void controls(bool show){
     visible=show;
+    if(show&&visual_deck)swipe_go(visual_deck,0);
     activity=lv_tick_get();
     for(unsigned i=0;i<lv_obj_get_child_cnt(player);i++){
         lv_obj_t *obj=lv_obj_get_child(player,i);
@@ -268,6 +271,7 @@ static void clicked(lv_event_t *ev){
         for(int m=0;m<VIS_MODE_COUNT;++m)
             lv_obj_set_style_bg_color(buttons[MODE_PLASMA+m],lv_color_hex(m==(int)visual_mode?0x14635d:0x233147),0);
         lv_scr_load(mode_screen);return;
+    case HIDE: controls(false);return;
     case MODE_BACK:
         lv_scr_load(player);controls(true);return;
     case MODE_PLASMA: case MODE_SPECTROGRAM: case MODE_SPECTRUM: case MODE_SCOPE:
@@ -320,7 +324,7 @@ static void clicked(lv_event_t *ev){
 }
 
 static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
-    lv_obj_t *parent=lv_scr_act();
+    lv_obj_t *parent=panel_parent?panel_parent:lv_scr_act();
     if(id>=0){
         parent=lv_btn_create(parent);
         buttons[id]=parent;
@@ -339,7 +343,7 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
     lv_label_set_text(l,caption);
     lv_obj_set_style_text_font(l,h==14||id==FILTER?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
     lv_obj_set_style_text_color(l,lv_color_hex(id==PLAY?0x081721:0xf9f5ff),0);
-    if(id<0 && parent==player){
+    if(id<0 && (parent==player||panel_parent)){
         lv_obj_set_style_bg_color(l,lv_color_hex(0x090424),0);
         lv_obj_set_style_bg_opa(l,LV_OPA_90,0);
         lv_obj_set_style_radius(l,12,0);
@@ -374,25 +378,34 @@ static void build_ui(void){
     lv_label_set_text(mode_hint,"Tap for controls");
     lv_obj_align(mode_hint,LV_ALIGN_BOTTOM_MID,0,-26);
     lv_obj_add_flag(mode_hint,LV_OBJ_FLAG_HIDDEN);
-    item("Exit",-69,-130,62,42,EXIT_APP);
-    item(LV_SYMBOL_BLUETOOTH,-7,-130,50,42,BT);
-    item("Open",61,-130,74,42,OPEN);
-    track=item("Visualizations",0,-90,0,20,-1);
+    visual_deck=swipe_deck(player);
+    lv_obj_set_style_bg_color(visual_deck,lv_color_hex(0x090f1c),0);
+    lv_obj_set_style_bg_opa(visual_deck,LV_OPA_90,0);
+    panel_parent=swipe_panel(visual_deck,0);
+    track=item("Visualizations",0,-128,0,20,-1);
     names14=lv_font_montserrat_14; names14.fallback=&hebrew_14;
     names20=lv_font_montserrat_20; names20.fallback=&hebrew_20;
-    filename_style(track,&names20);
-    lv_obj_set_width(track,248);
+    filename_style(track,&names20);lv_obj_set_width(track,248);
     lv_label_set_long_mode(track,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(track,LV_TEXT_ALIGN_CENTER,0);
-    mode_button=item("Plasma  " LV_SYMBOL_DOWN,0,-47,236,36,MODE_PICK);
-    state=item("",0,51,0,14,-1);
-    item(LV_SYMBOL_PREV,-96,91,52,46,PREV);
-    play=item("Play",0,91,126,46,PLAY);
-    item(LV_SYMBOL_NEXT,96,91,52,46,NEXT);
-    item(LV_SYMBOL_MINUS,-60,139,42,40,QUIETER);
-    vol=item("",0,139,0,20,-1);
-    item(LV_SYMBOL_PLUS,60,139,42,40,LOUDER);
-    player=lv_scr_act();
+    item("Open music",0,-78,224,58,OPEN);
+    mode_button=item("Plasma  " LV_SYMBOL_DOWN,0,-12,256,57,MODE_PICK);
+    item(LV_SYMBOL_PREV,-105,54,66,60,PREV);
+    play=item("Play",0,54,132,60,PLAY);
+    item(LV_SYMBOL_NEXT,105,54,66,60,NEXT);
+    item("Show visual",0,106,174,48,HIDE);
+    swipe_hint(panel_parent,"Swipe up: audio",0xa4b5ca);
+    panel_parent=swipe_panel(visual_deck,1);
+    item("Audio output",0,-128,0,20,-1);
+    item("Bluetooth",0,-67,222,58,BT);
+    item(LV_SYMBOL_MINUS,-105,2,66,62,QUIETER);
+    vol=item("",0,2,0,20,-1);
+    item(LV_SYMBOL_PLUS,105,2,66,62,LOUDER);
+    item("Exit",0,72,190,55,EXIT_APP);
+    state=item("",0,113,0,14,-1);
+    swipe_hint(panel_parent,"Swipe down: playback",0xa4b5ca);
+    panel_parent=NULL;
+    swipe_go(visual_deck,0);
     picker=lv_obj_create(NULL);
     lv_scr_load(picker);
     lv_obj_clear_flag(picker,LV_OBJ_FLAG_SCROLLABLE);
@@ -404,9 +417,9 @@ static void build_ui(void){
     lv_obj_set_width(folder,250);
     lv_label_set_long_mode(folder,LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(folder,LV_TEXT_ALIGN_CENTER,0);
-    begin_list(6,44,&offset,&browse.count,show_page);
+    begin_list(6,46,&offset,&browse.count,show_page);
     for(int i=0;i<5;i++){
-        rows[i]=item("",0,-62+45*i,292,41,ROW+i);
+        rows[i]=item("",0,-62+45*i,292,44,ROW+i);
         attach_row(buttons[ROW+i],i,0,0);
         icons[i]=lv_label_create(buttons[ROW+i]);
         lv_obj_set_style_text_font(icons[i],&lv_font_montserrat_20,0);
@@ -425,10 +438,10 @@ static void build_ui(void){
     lv_scr_load(mode_screen);
     lv_obj_clear_flag(mode_screen,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(mode_screen,lv_color_hex(0x090f1c),0);
-    item("Back",0,-132,101,39,MODE_BACK);
+    item("Back",0,-132,116,45,MODE_BACK);
     lv_obj_t *heading=item("Visualizations",0,-91,0,20,-1);
     lv_obj_set_style_text_color(heading,lv_color_hex(0x65efca),0);
-    for(int m=0;m<VIS_MODE_COUNT;++m)item(mode_name[m],0,-43+m*51,236,43,MODE_PLASMA+m);
+    for(int m=0;m<VIS_MODE_COUNT;++m)item(mode_name[m],0,-43+m*55,246,51,MODE_PLASMA+m);
     lv_scr_load(player);
     refresh();
 }

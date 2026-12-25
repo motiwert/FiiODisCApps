@@ -12,7 +12,7 @@ void radio_ui_open(lv_obj_t *p,const lv_font_t *f,bool bt){}
 static music_status simulated_status=MUSIC_STOPPED;
 static unsigned played,stopped;
 static VisSnapshot simulated_pcm;
-static lv_color_t screen_copy[360*360];
+
 music_status music_get_status(void){return simulated_status;}
 void music_stop(void){++stopped;simulated_status=MUSIC_STOPPED;}
 bool music_visual_snapshot(VisSnapshot *s){*s=simulated_pcm;return true;}
@@ -45,19 +45,16 @@ unsigned music_energy(void){return 0;}
 #endif
 
 static int pressed,px,py;
+static lv_color_t screen_copy[360*360];
 static void flush(lv_disp_drv_t *d,const lv_area_t *r,lv_color_t *p){
-#ifdef PLASMA
     for(int y=r->y1;y<=r->y2;++y)for(int x=r->x1;x<=r->x2;++x)screen_copy[y*360+x]=*p++;
-#endif
     lv_disp_flush_ready(d);
 }
-#ifdef PLASMA
 static void snap(const char *name){
     FILE *f=fopen(name,"wb");assert(f);fputs("P6\n360 360\n255\n",f);
     for(unsigned n=0;n<360*360;++n){uint32_t c=lv_color_to32(screen_copy[n]);fputc(c>>16&255,f);fputc(c>>8&255,f);fputc(c&255,f);}
     fclose(f);
 }
-#endif
 static void input(lv_indev_drv_t *d,lv_indev_data_t *data){
     data->point=(lv_point_t){px,py};
     data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
@@ -66,9 +63,17 @@ static void step(int down,int x,int y){
     px=x;py=y;pressed=down;
     for(int i=0;i<10;i++){lv_tick_inc(10);lv_timer_handler();}
 }
+#ifdef TRAINER
+static void swipe_trainer(bool up){
+    step(1,180,up?280:80);
+    for(int y=1;y<=5;++y)step(1,180,up?280-40*y:80+40*y);
+    step(0,180,up?80:280);
+    for(int i=0;i<8;++i)step(0,180,180);
+}
+#endif
 static void exercise(void){
 #ifdef THEREMIN
-    waves();atomic_store(&status,READY);build_ui();
+    waves();atomic_store(&status,READY);build_ui();step(0,0,0);snap("theremin-pad.ppm");
     step(1,180,180);assert(held && xpos==180);
     step(1,249,116);assert(held && xpos==249 && ypos==116);paint(721);
     // A route change mutes a held note. Require a fresh press to resume.
@@ -77,20 +82,32 @@ static void exercise(void){
     step(0,220,110);
     step(1,100,150);assert(held);
     step(0,100,150);assert(!held);
-    step(1,180,285);step(0,180,285);assert(sound==PURE && !held);
-    step(1,270,285);step(0,270,285);assert(octave==1);
+    step(1,180,50);step(0,180,50);assert(lv_scr_act()==settings_screen&&!held);snap("theremin-settings.ppm");
+    step(1,180,218);step(0,180,218);assert(sound==PURE&&!held);
+    step(1,287,145);step(0,287,145);assert(octave==1);
+    step(1,180,280);for(int i=1;i<=5;++i)step(1,180,280-40*i);
+    step(0,180,80);for(int i=0;i<8;++i)step(0,180,180);
+    assert(swipe_position(settings_deck)==1&&!held);snap("theremin-audio.ppm");
+    step(1,180,259);step(0,180,259);assert(lv_scr_act()==player&&!held);
     puts("Theremin touch, route change, release and buttons passed");
 #else
     build_ui();
 #ifdef TRAINER
     assert(!strcmp(lv_label_get_text(key_label),"Key: Am  >  Am"));
-    step(1,299,141);step(0,299,141);
-    step(1,299,141);step(0,299,141);
+    step(0,180,180);snap("trainer-playback.ppm");
+    swipe_trainer(true);assert(swipe_position(trainer_deck)==1&&pitch==0);
+    step(1,289,113);step(0,289,113);
+    step(1,289,113);step(0,289,113);
     assert(pitch==2&&!strcmp(lv_label_get_text(key_label),"Key: Am  >  Bm"));
-    step(1,180,141);step(0,180,141);
+    snap("trainer-pitch.ppm");
+    step(1,180,113);step(0,180,113);
     assert(pitch==0);
+    swipe_trainer(true);assert(swipe_position(trainer_deck)==2);
+    snap("trainer-output.ppm");swipe_trainer(false);assert(swipe_position(trainer_deck)==1);
+    swipe_trainer(false);assert(swipe_position(trainer_deck)==0&&!done);
 #endif
 #ifdef PLASMA
+    step(1,180,291);step(0,180,291);assert(!visible);
     step(1,180,180);step(1,213,175);assert(held && dragged && !visible);
     step(0,213,175);assert(!held && !visible);
     step(1,180,180);step(0,180,180);assert(visible);
@@ -120,10 +137,14 @@ static void exercise(void){
         simulated_pcm.right[i]=(int16_t)(16000*sin(2*VIS_PI*880*i/48000));
     }
     controls(true);step(0,180,180);snap("visual-controls.ppm");
+    step(1,180,280);for(int i=1;i<=5;++i)step(1,180,280-40*i);
+    step(0,180,80);for(int i=0;i<8;++i)step(0,180,180);
+    assert(swipe_position(visual_deck)==1&&visible&&!done);snap("visual-audio.ppm");
+    controls(true);step(0,180,180);
     for(unsigned m=1;m<VIS_MODE_COUNT;++m){
-        step(1,180,133);step(0,180,133);assert(lv_scr_act()==mode_screen);
+        step(1,180,168);step(0,180,168);assert(lv_scr_act()==mode_screen);
         if(m==1)snap("visual-menu.ppm");
-        step(1,180,137+51*m);step(0,180,137+51*m);
+        step(1,180,137+55*m);step(0,180,137+55*m);
         assert(lv_scr_act()==player&&visual_mode==m&&!visible);
         for(unsigned i=0;i<(m==SPECTROGRAM_MODE?VW:2);++i){
             simulated_pcm.serial+=1920;lv_tick_inc(40);animate(MUSIC_PLAYING);
@@ -133,17 +154,18 @@ static void exercise(void){
         assert(played==1&&stopped==stops_before&&music_get_status()==MUSIC_PLAYING);
         step(1,180,180);step(0,180,180);assert(visible);
     }
-    step(1,180,133);step(0,180,133);assert(lv_scr_act()==mode_screen);
+    step(1,180,168);step(0,180,168);assert(lv_scr_act()==mode_screen);
     step(1,180,137);step(0,180,137);assert(visual_mode==PLASMA_MODE&&lv_scr_act()==player&&!visible);
     assert(played==1&&stopped==stops_before);
     lv_tick_inc(40);animate(MUSIC_PLAYING);step(0,180,180);snap("visual-plasma.ppm");
     puts("Visualization selector switches all four modes without restarting music");
 #endif
 #ifdef TRAINER
-    step(1,299,141);step(0,299,141);step(1,299,141);step(0,299,141);
-    step(1,258,50);step(0,258,50);assert(lv_scr_act()==export_screen);
+    swipe_trainer(true);assert(swipe_position(trainer_deck)==1);
+    step(1,289,113);step(0,289,113);step(1,289,113);step(0,289,113);
+    step(1,180,271);step(0,180,271);assert(lv_scr_act()==export_screen);
     assert(!strcmp(lv_label_get_text(export_name),"Tune+2x100%.mp3"));
-    step(1,180,259);step(0,180,259);assert(export_calls==1);
+    step(1,180,247);step(0,180,247);assert(export_calls==1);
     step(1,180,309);step(0,180,309);assert(lv_scr_act()==player);
 #endif
     puts("Player touch, drag bounds and song selection passed");

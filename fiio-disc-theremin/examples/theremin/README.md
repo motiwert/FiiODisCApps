@@ -11,9 +11,9 @@ Extract Theremin-TF.zip to the card root. On a DISC with third-party app firmwar
 - Slide right to raise pitch, left to lower it. The center is A4 (440 Hz) on the default range. Each vertical line marks a semitone. Slide between lines for continuous pitch or rock your finger sideways for vibrato.
 - Slide up for louder sound, down for quieter sound. Lift your finger to fade out. The first touch sets pitch and volume immediately, so start low on the screen.
 - The display shows the nearest note, actual target frequency, cents above or below that note and a relative volume percentage. A cent is one hundredth of a semitone. The wave is a visual guide.
-- Tap **−** or **+** to change octave. The available ranges are A2–A4, A3–A5 and A4–A6. Tap the tone name to cycle through Classic, Pure and Reed.
-- Tap Bluetooth to pair a no-PIN A2DP receiver. Select it, wait for Connected, then go Back. Lower the receiver volume before playing. The app stores the last connected address in .last-bt on the card and tries to reconnect at launch. Turn Bluetooth off in the app to clear it.
-- Tap Exit to return to Home. The instrument runs independently of the firmware music player and uses physical touch, with no proximity sensing.
+- Tap **Settings**, then **−** or **+** to change octave. The available ranges are A2–A4, A3–A5 and A4–A6. Tap the tone name to cycle through Classic, Pure and Reed.
+- Swipe up in Settings and tap Bluetooth to pair a no-PIN A2DP receiver. Select it, wait for Connected, then go Back. Lower the receiver volume before playing. The app stores the last connected address in .last-bt on the card and tries to reconnect at launch. Turn Bluetooth off in the app to clear it.
+- Swipe up in Settings and tap Exit to return to Home. The instrument runs independently of the firmware music player and uses physical touch, with no proximity sensing.
 
 ## Building and testing
 

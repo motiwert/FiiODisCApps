@@ -24,11 +24,15 @@ Use DISC firmware with third-party app support and a backed-up microSD (TF) card
 
 To update, exit the app, copy the new files over the same folder and reinstall from its manifest. Preserve `.last-bt` if you want to keep the saved Bluetooth device.
 
+## Larger touch controls
+
+Swipe up or down to move between full-screen control pages. Trainer has separate playback, pitch/tempo and audio-output pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages.
+
 ## Theremin
 
 ![Theremin pitch guides and live note display](fiio-disc-theremin/Theremin.png)
 
-Start near the bottom of the pad. Slide right to raise pitch and up to increase volume. Lift your finger to fade out. The center starts at A4 (440 Hz). Rock your finger sideways for vibrato, tap **−** or **+** to change octave, and tap the tone name to switch between Classic, Pure and Reed.
+Start near the bottom of the pad. Slide right to raise pitch and up to increase volume. Lift your finger to fade out. The center starts at A4 (440 Hz). Rock your finger sideways for vibrato, open **Settings** to tap **−** or **+** to change octave, and tap the tone name to switch between Classic, Pure and Reed.
 
 [Listen to the three tones](fiio-disc-theremin/Theremin.wav) · [Playing guide](fiio-disc-theremin/examples/theremin/README.md)
 
@@ -36,7 +40,7 @@ Start near the bottom of the pad. Slide right to raise pitch and up to increase 
 
 ![Trainer pitch and speed controls and Hebrew file browser](fiio-disc-trainer/Trainer-UI.png)
 
-To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Tap **Save** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
+To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Swipe to **Pitch & tempo**, then tap **Save MP3** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
 
 - Adjust pitch from −6 to +6 semitones and speed from 50% to 150% in 5% steps.
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
@@ -51,7 +55,7 @@ A metronome with tap tempo and gradual ramp, directly selectable guitar/violin n
 
 ![Four visualizations and mode selector](fiio-disc-plasma/Visualizations.png)
 
-Open a song, then tap the current view name to select **Plasma**, **Spectrogram**, **Spectrum analyzer** or **Oscilloscope**. Switching views keeps the track playing. Tap the display to show or hide playback controls. The graph views use decoded stereo audio; the spectrum and spectrogram show logarithmic frequency bands, and the oscilloscope shows the left and right waveforms over 20 ms.
+Open a song, then tap the current view name to select **Plasma**, **Spectrogram**, **Spectrum analyzer** or **Oscilloscope**. Switching views keeps the track playing. Tap the display to show playback controls, then tap **Show visual** to hide them. The graph views use decoded stereo audio; the spectrum and spectrogram show logarithmic frequency bands, and the oscilloscope shows the left and right waveforms over 20 ms.
 
 Drag a finger across Plasma to attract the light. Bass pulses the center and treble adds movement. The controls hide automatically during playback.
 
@@ -79,16 +83,16 @@ In **Recorder 3.0**, tap **Headset mic**, choose a headset and wait for **MIC RE
 
 Choose **BT audio receiver** to receive A2DP audio from a phone or PC. Recorder displays the negotiated codec and PCM format, then saves stereo WAV directly at that rate and bit depth. Receiver playback is through wired headphones. Incoming pairing and playback still need a real-device check.
 
-Recorder writes WAV files to **Recordings** on the card. The mic still uses the 8 kHz Bluetooth voice channel, converted to 48 kHz stereo. If earlier recordings sound too fast on the DISC, tap **Old WAVs → Convert** to make a separate 48 kHz copy. See the [Recorder guide](fiio-disc-recorder/) for installation, storage and testing notes.
+Recorder writes WAV files to **Recordings** on the card. The mic still uses the 8 kHz Bluetooth voice channel, converted to 48 kHz stereo. If earlier recordings sound too fast on the DISC, swipe up to **Old WAVs → Convert** to make a separate 48 kHz copy. See the [Recorder guide](fiio-disc-recorder/) for installation, storage and testing notes.
 
 ## Music and Bluetooth
 
-Trainer and Visualizations play directly from your card. Tap **Open** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
+Trainer and Visualizations play directly from your card. Tap **Open track** or **Open music** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
 
 The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Visualizations, Theremin and Toolbox can connect to headphones or speakers using A2DP with SBC.
 
 1. Lower the receiver volume and put the device in pairing mode.
-2. Tap the Bluetooth icon near **Exit** (or **Bluetooth** on the Toolbox home screen). Opening this screen stops audio.
+2. Swipe to the audio page (in Theremin first tap **Settings**, in Toolbox swipe up from Home), then tap **Bluetooth**. Opening this screen stops audio.
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
 4. Check for the Bluetooth indicator before playing. Use wired headphones for lower latency on Theremin and the Toolbox metronome.
 

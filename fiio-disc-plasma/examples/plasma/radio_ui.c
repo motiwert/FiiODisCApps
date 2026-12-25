@@ -347,7 +347,7 @@ static void add_row(char *record)
     }
 
     lv_obj_t *row = lv_btn_create(list);
-    lv_obj_set_size(row, lv_pct(100), 52);
+    lv_obj_set_size(row, lv_pct(100), 62);
     lv_obj_set_style_bg_color(row, lv_color_hex(0x382729), 0);
     lv_obj_set_style_shadow_width(row, 0, 0);
     lv_obj_set_style_pad_all(row, 0, 0);
@@ -559,7 +559,7 @@ static lv_obj_t *button(lv_obj_t *parent, const char *text, lv_coord_t x, lv_coo
                         lv_event_cb_t callback, lv_event_code_t code)
 {
     lv_obj_t *object = lv_btn_create(parent);
-    lv_obj_set_size(object, 40, 38);
+    lv_obj_set_size(object, 48, 45);
     lv_obj_set_pos(object, x, y);
     lv_obj_set_style_radius(object, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(object, lv_color_hex(0x26364c), 0);
@@ -583,17 +583,17 @@ static lv_obj_t *screen(void)
 static void make_screens(void)
 {
     radio_screen = screen();
-    button(radio_screen, LV_SYMBOL_LEFT, 76, 31, back_clicked, LV_EVENT_CLICKED);
+    button(radio_screen, LV_SYMBOL_LEFT, 70, 27, back_clicked, LV_EVENT_CLICKED);
     title = lv_label_create(radio_screen);
     lv_obj_set_style_text_font(title, &lv_font_montserrat_20, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 38);
 
     toggle = lv_switch_create(radio_screen);
-    lv_obj_set_size(toggle, 48, 27);
-    lv_obj_set_pos(toggle, 263, 80);
+    lv_obj_set_size(toggle, 52, 35);
+    lv_obj_set_pos(toggle, 263, 76);
     lv_obj_set_style_bg_color(toggle, lv_color_hex(0x2dbf9f), LV_PART_INDICATOR | LV_STATE_CHECKED);
     lv_obj_add_event_cb(toggle, toggle_clicked, LV_EVENT_VALUE_CHANGED, NULL);
-    refresh = button(radio_screen, LV_SYMBOL_REFRESH, 215, 75, refresh_clicked, LV_EVENT_CLICKED);
+    refresh = button(radio_screen, LV_SYMBOL_REFRESH, 208, 72, refresh_clicked, LV_EVENT_CLICKED);
     lv_obj_add_state(refresh, LV_STATE_DISABLED);
     status = lv_label_create(radio_screen);
     lv_obj_set_width(status, 154);

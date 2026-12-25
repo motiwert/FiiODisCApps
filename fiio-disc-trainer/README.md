@@ -2,7 +2,7 @@
 
 Practice a song in a different key or at a slower tempo. Trainer plays audio directly from your TF card and leaves the original files untouched.
 
-![Trainer home screen, playback controls and Hebrew file browser](Trainer-UI.png)
+![Trainer playback, pitch and tempo, and audio output pages](Trainer-UI.png)
 
 ## Install
 
@@ -14,16 +14,18 @@ Bluetooth routing was tested with simulated audio devices. Pairing and playback 
 
 ## Practice
 
-1. Tap **Open** and select an audio file. The browser supports Hebrew filenames. **Show all** reveals other extensions. Playback depends on the firmware decoder.
-2. Adjust **Pitch** by up to six semitones in either direction. For A minor to B minor use **+2**.
+1. Tap **Open track** and select an audio file. The browser supports Hebrew filenames. **Show all** reveals other extensions. Playback depends on the firmware decoder.
+2. Swipe up to **Pitch & tempo**. Adjust **Pitch** by up to six semitones in either direction. For A minor to B minor use **+2**.
 3. Set **Speed** between 50% and 150% in 5% increments. Try **75%** to practice a difficult passage.
 4. Hold a plus or minus button to repeat. Tap the value to reset that row.
-5. The key row estimates the original key during playback and displays the current key after transposition. For example, `Am > Bm` at +2.
+5. Swipe down to the playback page. The key row estimates the original key during playback and displays the current key after transposition. For example, `Am > Bm` at +2.
 
+
+Swipe up again from Pitch & tempo to adjust volume, connect Bluetooth or exit. Swipe down to return. The file picker still supports vertical dragging.
 
 ## Save a high-quality MP3
 
-On the player, tap **Save**, check the filename and pitch/tempo, then tap **Save** again. For `kuku.mp3` at +2 semitones and 75%, the new file is `kuku+2x75%.mp3` in the same directory. The original is never overwritten; an existing export with that name is not replaced. Other decoded audio inputs can also be exported as MP3.
+On the **Pitch & tempo** page, tap **Save MP3**, check the filename and pitch/tempo, then tap **Save** again. For `kuku.mp3` at +2 semitones and 75%, the new file is `kuku+2x75%.mp3` in the same directory. The original is never overwritten; an existing export with that name is not replaced. Other decoded audio inputs can also be exported as MP3.
 
 The offline exporter uses Signalsmith Stretch instead of the lightweight real-time processing, followed by LAME MP3 encoding at 320 kbps (32/44.1/48 kHz; lower valid bitrates at lower sample rates). It preserves stereo and applies peak attenuation only if needed to avoid clipping. It supports standard MP3 sample rates (8–48 kHz); the original sample rate must be supported. It does not copy ID3 metadata or artwork. This is not Audacity's exact algorithm.
 

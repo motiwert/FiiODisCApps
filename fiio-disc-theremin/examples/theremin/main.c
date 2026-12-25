@@ -1,4 +1,5 @@
 #include "radio_ui.h"
+#include "swipe_deck.h"
 #include "audio_out.h"
 #include "disc_hw.h"
 #include "lvgl/lvgl.h"
@@ -125,7 +126,8 @@ static void audio_tick(void){
     running=pthread_create(&worker,NULL,stream,(void*)(intptr_t)audio_out_bluetooth_active())==0;
     if(!running)atomic_store(&status,FAILED);
 }
-enum { EXIT, BLUETOOTH, LOWER, MODE, HIGHER };
+enum { EXIT, BLUETOOTH, LOWER, MODE, HIGHER, SETTINGS, PAD };
+static lv_obj_t *settings_screen,*settings_deck,*control_parent;
 static lv_obj_t *player,*canvas,*readout,*detail,*timbre,*range,*btkey,*minus,*plus;
 static const char *voices[]={"Classic","Pure","Reed"};
 static const char *names[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
@@ -224,7 +226,9 @@ static void button_event(lv_event_t *ev){
     int id=(intptr_t)lv_event_get_user_data(ev);
     switch(id){
         case EXIT:done=1;return;
-        case BLUETOOTH:silence();radio_ui_open(player,&radio_font,true);return;
+        case BLUETOOTH:silence();radio_ui_open(settings_screen,&radio_font,true);return;
+        case SETTINGS:silence();refresh();swipe_go(settings_deck,0);lv_scr_load(settings_screen);return;
+        case PAD:lv_scr_load(player);refresh();return;
         case LOWER:if(octave>-1)octave--;break;
         case HIGHER:if(octave<1)octave++;break;
         case MODE:sound=(sound+1)%3;break;
@@ -240,8 +244,8 @@ static lv_obj_t *label(lv_obj_t *p,const char *s,int x,int y,int size,int color)
     lv_obj_align(l,LV_ALIGN_CENTER,x,y);return l;
 }
 static lv_obj_t *button(const char *s,int x,int y,int w,int id){
-    lv_obj_t *b=lv_btn_create(player);
-    lv_obj_set_size(b,w,43);lv_obj_align(b,LV_ALIGN_CENTER,x,y);
+    lv_obj_t *b=lv_btn_create(control_parent?control_parent:player);
+    lv_obj_set_size(b,w,id==SETTINGS?50:60);lv_obj_align(b,LV_ALIGN_CENTER,x,y);
     lv_obj_set_style_radius(b,23,0);lv_obj_set_style_shadow_width(b,0,0);
     lv_obj_set_style_bg_color(b,lv_color_hex(id==MODE?0x69f0d3:0x20334b),0);
     lv_obj_set_style_opa(b,LV_OPA_40,LV_STATE_DISABLED);
@@ -255,8 +259,7 @@ static void build_ui(void){
     lv_obj_center(canvas);lv_obj_clear_flag(canvas,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(canvas,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_PRESS_LOCK);
     lv_obj_add_event_cb(canvas,play_pad,LV_EVENT_ALL,NULL);
-    button("Exit",-39,-133,75,EXIT);
-    btkey=lv_obj_get_parent(button(LV_SYMBOL_BLUETOOTH,40,-133,63,BLUETOOTH));
+    button("Settings",0,-130,154,SETTINGS);
     readout=label(player,"Theremin",0,-89,24,0xffffff);
     detail=label(player,"",0,-62,14,0x8bf3df);
     for(int x=60;x<=300;x+=10){
@@ -265,10 +268,25 @@ static void build_ui(void){
             label(player,names[(note+9)%12],x-180,46,14,note%12?0xc0deee:0xffc277);
     }
     label(player,LV_SYMBOL_LEFT "  Pitch  " LV_SYMBOL_RIGHT,0,69,14,0xaac4d9);
-    minus=lv_obj_get_parent(button(LV_SYMBOL_MINUS,-91,105,49,LOWER));
-    timbre=button("Classic",0,105,115,MODE);
-    plus=lv_obj_get_parent(button(LV_SYMBOL_PLUS,91,105,49,HIGHER));
-    range=label(player,"",0,144,14,0xb3cadb);
+    settings_screen=lv_obj_create(NULL);
+    lv_obj_set_style_bg_color(settings_screen,lv_color_hex(0x0d1727),0);
+    settings_deck=swipe_deck(settings_screen);
+    control_parent=swipe_panel(settings_deck,0);
+    label(control_parent,"Theremin settings",0,-130,20,0x69f0d3);
+    label(control_parent,"Octave / pitch range",0,-84,14,0xb3cadb);
+    minus=lv_obj_get_parent(button(LV_SYMBOL_MINUS,-107,-35,65,LOWER));
+    range=label(control_parent,"",0,-35,20,0xb3cadb);
+    plus=lv_obj_get_parent(button(LV_SYMBOL_PLUS,107,-35,65,HIGHER));
+    timbre=button("Classic",0,38,230,MODE);
+    button("Play pad",0,92,166,PAD);
+    swipe_hint(control_parent,"Swipe up: audio",0xb3cadb);
+    control_parent=swipe_panel(settings_deck,1);
+    label(control_parent,"Audio settings",0,-130,20,0x69f0d3);
+    btkey=lv_obj_get_parent(button("Bluetooth",0,-66,230,BLUETOOTH));
+    button("Exit",0,5,230,EXIT);
+    button("Play pad",0,79,180,PAD);
+    swipe_hint(control_parent,"Swipe down: sound",0xb3cadb);
+    control_parent=NULL;
     background();publish();paint(0);refresh();
 }
 int main(void){

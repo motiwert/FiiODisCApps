@@ -78,8 +78,10 @@ static uint32_t last_paint;
 enum action {EXIT_APP, SCAN, CANCEL, PREV, NEXT, FIRST, SECOND, RECORD, STOP, AGAIN, HOME_PAGE,
              PLAY_BACK, STOP_BACK, TRASH, DELETE_YES, KEEP, OLD_MEMOS, CONVERT, NEXT_OLD, RECEIVE_AUDIO};
 
+#include "swipe_deck.h"
+static lv_obj_t *rec_parent,*rec_deck;
 static lv_obj_t *rect(int x, int y, int w, int h, int radius, int color) {
-    lv_obj_t *o=lv_obj_create(lv_scr_act());
+    lv_obj_t *o=lv_obj_create(rec_parent?rec_parent:lv_scr_act());
     lv_obj_remove_style_all(o);
     lv_obj_clear_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_size(o,w,h);
@@ -104,7 +106,7 @@ static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font
     return l;
 }
 static lv_obj_t *text(const char *s,const lv_font_t *f,int color,int width,int y) {
-    return label(lv_scr_act(),s,f,color,width,0,y-180);
+    return label(rec_parent?rec_parent:lv_scr_act(),s,f,color,width,0,y-180);
 }
 static void press(lv_event_t *event) {
     enum action a=(enum action)(intptr_t)lv_event_get_user_data(event);
@@ -120,7 +122,7 @@ static void press(lv_event_t *event) {
             break;
         case PREV: if (page>0) {page--;redraw=true;} break;
         case NEXT: if ((page+1)*2<total) {page++;redraw=true;} break;
-        case FIRST: case SECOND: choose(2*page+(a==SECOND)); break;
+        case FIRST: case SECOND: if(rec_deck)page=(int)swipe_position(rec_deck);choose(2*page+(a==SECOND)); break;
         case RECORD: case AGAIN: start_recording(); break;
         case STOP: finish(NULL); break;
         case PLAY_BACK: play_memo(); break;
@@ -221,20 +223,30 @@ static void audio_details(char *buf,size_t n,unsigned rate,unsigned bits){
     if(rate%1000==0)snprintf(buf,n,"%u kHz / %u-bit stereo",rate/1000,bits);
     else snprintf(buf,n,"%.1f kHz / %u-bit stereo",rate/1000.,bits);
 }
+static void devices_scroll(lv_event_t *e){
+    if(state==DEVICES&&lv_event_get_target(e)==rec_deck)
+        page=(int)swipe_position(rec_deck);
+}
 static void draw(void) {
     redraw=false;
-    lv_obj_clean(lv_scr_act());
+    lv_obj_clean(lv_scr_act());rec_parent=NULL;rec_deck=NULL;
     char buf[48];
     switch (state) {
         case HOME:
+            rec_deck=swipe_deck(lv_scr_act());rec_parent=swipe_panel(rec_deck,0);
             caption("RECORDER  3.0",MINT);
             text("Choose recording input",FONT(20),PALE,264,91);
-            button(SCAN,180,139,251,51,"Headset mic",MINT);
-            text("Voice memo",FONT(14),MUTED,250,178);
-            button(RECEIVE_AUDIO,180,218,251,51,"BT audio receiver",MINT);
-            text("High-quality stereo WAV",FONT(14),MUTED,260,255);
-            button(OLD_MEMOS,135,304,122,44,"Old WAVs",TILE);
-            button(EXIT_APP,241,304,74,44,"Exit",TILE);
+            button(SCAN,180,139,264,65,"Headset mic",MINT);
+            text("Voice memo",FONT(14),MUTED,250,182);
+            button(RECEIVE_AUDIO,180,232,264,65,"BT audio receiver",MINT);
+            text("High-quality stereo WAV",FONT(14),MUTED,260,278);
+            swipe_hint(rec_parent,"Swipe up: more",MUTED);
+            rec_parent=swipe_panel(rec_deck,1);
+            caption("MORE OPTIONS",MINT);
+            button(OLD_MEMOS,180,139,242,66,"Old WAVs",TILE);
+            button(EXIT_APP,180,224,242,66,"Exit",TILE);
+            swipe_hint(rec_parent,"Swipe down: recorder",MUTED);
+            rec_parent=NULL;swipe_go(rec_deck,0);
             break;
         case RX_WAIT: case RX_CHECK: {
             caption("BT RECEIVER",MINT);
@@ -266,24 +278,30 @@ static void draw(void) {
             button(CANCEL,180,287,152,50,"Cancel",TILE);
             break;
         }
-        case DEVICES:
-            caption("HEADSETS",MINT);
-            for (int j=0;j<2;j++) {
-                int i=page*2+j;
-                if (i>=total) break;
-                headset *d=&devices[i];
-                lv_obj_t *row=button(j?SECOND:FIRST,180,110+72*j,264,62,NULL,TILE);
-                label(row,d->name,&names,PALE,228,0,-10);
-                snprintf(buf,sizeof buf,"%s   %s",d->known ? "Paired" : "New",d->addr);
-                label(row,buf,FONT(12),MUTED,228,0,14);
+        case DEVICES: {
+            rec_deck=swipe_deck(lv_scr_act());
+            int count=(total+1)/2;
+            for(int p=0;p<count;++p){
+                rec_parent=swipe_panel(rec_deck,(unsigned)p);
+                caption("HEADSETS",MINT);
+                for(int j=0;j<2;++j){
+                    int i=p*2+j;if(i>=total)break;
+                    headset *d=&devices[i];
+                    lv_obj_t *row=button(j?SECOND:FIRST,180,110+77*j,266,69,NULL,TILE);
+                    label(row,d->name,&names,PALE,232,0,-10);
+                    snprintf(buf,sizeof buf,"%s   %s",d->known?"Paired":"New",d->addr);
+                    label(row,buf,FONT(12),MUTED,232,0,14);
+                }
+                snprintf(buf,sizeof buf,"%d / %d",p+1,count);
+                text(buf,FONT(14),MUTED,120,234);
+                button(HOME_PAGE,117,278,105,52,"Back",TILE);
+                button(SCAN,243,278,105,52,"Scan",MINT);
+                if(count>1)swipe_hint(rec_parent,p==0?"Swipe up":p==count-1?"Swipe down":"Swipe up / down",MUTED);
             }
-            if (page) button(PREV,91,248,55,44,LV_SYMBOL_LEFT,TILE);
-            snprintf(buf,sizeof buf,"%d / %d",page+1,(total+1)/2);
-            text(buf,FONT(14),MUTED,80,248);
-            if ((page+1)*2<total) button(NEXT,269,248,55,44,LV_SYMBOL_RIGHT,TILE);
-            button(HOME_PAGE,128,299,92,46,"Back",TILE);
-            button(SCAN,232,299,96,46,"Scan",MINT);
+            rec_parent=NULL;swipe_go(rec_deck,(unsigned)page);
+            lv_obj_add_event_cb(rec_deck,devices_scroll,LV_EVENT_SCROLL_END,NULL);
             break;
+        }
         case READY:
             caption(receiver_mode?"AUDIO READY":"MIC READY",MINT);
             if(receiver_mode){
@@ -297,7 +315,7 @@ static void draw(void) {
                 text(selected.name,&names,PALE,282,179);
                 text(*message?message:"48 kHz    /    Stereo WAV",FONT(14),MUTED,240,207);
             }
-            button(RECORD,180,254,200,55,"Record",RED);
+            button(RECORD,180,254,220,63,"Record",RED);
             button(HOME_PAGE,180,313,132,42,"Back",TILE);
             break;
         case RECORDING:
@@ -307,7 +325,7 @@ static void draw(void) {
             bars(167,MINT,true);
             memset(levels,0,sizeof levels);
             signal_text=text(receiver_mode?"Start audio on sender":"Opening microphone...",&names,MUTED,283,222);
-            button(STOP,180,284,202,60,"Stop & save",RED);
+            button(STOP,180,284,214,65,"Stop & save",RED);
             last_paint=monotonic_ms();
             break;
         case SAVED:
@@ -317,9 +335,9 @@ static void draw(void) {
             text(clip.name,FONT(14),MUTED,306,129);
             audio_details(buf,sizeof buf,record_rate(&clip),record_bits(&clip));
             text(*message?message:buf,FONT(14),*message?NOTE:MINT,300,154);
-            button(PLAY_BACK,110,202,130,50,record_native(&clip)?"Play wired":LV_SYMBOL_PLAY "  Play",MINT);
-            button(TRASH,250,202,130,50,LV_SYMBOL_TRASH "  Delete",TILE);
-            if (*pcm_path) button(AGAIN,180,258,218,46,"Record again",TILE);
+            button(PLAY_BACK,110,202,132,54,record_native(&clip)?"Play wired":LV_SYMBOL_PLAY "  Play",MINT);
+            button(TRASH,250,202,132,54,LV_SYMBOL_TRASH "  Delete",TILE);
+            if (*pcm_path) button(AGAIN,180,258,224,50,"Record again",TILE);
             else button(receiver_mode?RECEIVE_AUDIO:SCAN,180,258,218,46,receiver_mode?"Reconnect audio":"Find headset",TILE);
             button(EXIT_APP,180,312,136,42,"Done",TILE);
             break;

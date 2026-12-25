@@ -59,7 +59,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Trainer key detection | All 24 isolated major/minor reference triads, silence and key transposition |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
-The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All six UIs run on simulated 360 × 360 displays.
+The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All six UIs run on simulated 360 × 360 displays. Touch tests cover full-page up/down gestures, button actions after scrolling, Trainer pitch/export, Toolbox tools and BT tuner, Recorder headset and input selection, and Theremin settings without triggering a note.
 
 ### Test the export with the firmware loader under QEMU
 
@@ -82,7 +82,7 @@ With the same SDK, V2.73 rootfs and MIPS emulator, run `./scripts/test-mips-visu
 Use a backed-up card and start at low volume. These checks require physical hardware.
 
 1. Launch and exit each app. Scroll past the last track, then tap a Hebrew filename and check that the highlighted track plays.
-2. Test Trainer at +2 semitones and 75%, reset both values and stop near the end of the track. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
+2. Swipe between control pages on all six apps; ensure swiping over a button does not activate it and state persists between pages. Test Trainer at +2 semitones and 75%, reset both values and stop near the end of the track. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
 3. Pair a receiver, restart each audio app and check its saved volume. Turn the receiver off during playback. Check that the app remains responsive and that you can reconnect.
 4. In Theremin, slide on both axes, lift your finger and check for silence. Test wired and wireless output separately.
 5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.
@@ -91,7 +91,7 @@ Use a backed-up card and start at low volume. These checks require physical hard
 
 8. In Recorder, connect an HFP headset, speak for ten seconds and tap **Stop & save → Play**. Check voice pitch and duration. Choose **Delete → Keep** and **Record again**. Save a second memo and confirm its deletion. Verify that the first memo still plays at normal speed in the DISC file browser. Test headset disconnection and reconnection during review. If an old Recorder WAV is available, use **Old WAVs → Convert** and compare the copy with the original. Then choose **BT audio receiver**, pair from a phone or PC, note the codec and rate, record a short stereo test signal, and check the saved WAV on a computer. Verify both channels, duration, wired preview, repeat recording, and sender disconnection.
 
-9. In Toolbox, check reference pitches against an instrument, metronome timing, all five screens, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate. In Toolbox test each guitar/violin string, all chromatic selectors, octave and volume buttons.
+9. In Toolbox, check reference pitches against an instrument, metronome timing, all tool pages, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate. In Toolbox test each guitar/violin string, all chromatic selectors, octave and volume buttons.
 10. In Toolbox, pair a Bluetooth headset, test each sound preview and separate wired/BT volumes. Open BT tuner, verify the previous output stops and the currently connected headset microphone opens without searching or pairing again. Tune an open guitar or violin string and pause/resume. Press Back and verify Bluetooth playback still works without reconnecting. Disconnect the headset, enter the tuner and check that it displays Bluetooth not connected.
 11. In Trainer, export a disposable +2/75% example. Confirm the file is named correctly and the original remains unchanged. Play the exported MP3 in the stock player; compare its duration and pitch. Test cancellation, insufficient space and duplicate export.
 

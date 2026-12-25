@@ -39,6 +39,13 @@ static void step(int down,int x,int y){
     for(int i=0;i<8;++i){if(rebuild)build_ui();lv_tick_inc(10);lv_timer_handler();}
 }
 static void tap(int x,int y){step(1,x,y);step(0,x,y);}
+static void swipe(bool up,unsigned target){
+    step(1,180,up?280:80);
+    for(int i=1;i<=5;++i)step(1,180,up?280-40*i:80+40*i);
+    step(0,180,up?80:280);
+    for(int i=0;i<10;++i)step(0,180,180);
+    assert(swipe_position(deck)==target);
+}
 static void snap(const char *name){
     FILE *f=fopen(name,"wb");assert(f);
     fputs("P6\n360 360\n255\n",f);
@@ -53,60 +60,54 @@ int main(void){
     lv_indev_drv_t driver;lv_indev_drv_init(&driver);driver.read_cb=input;driver.type=LV_INDEV_TYPE_POINTER;
     lv_indev_t *indev=lv_indev_drv_register(&driver);assert(indev);
     build_ui();step(0,0,0);snap("toolbox-home.ppm");
-    tap(180,92);assert(page==METRONOME);tap(294,131);assert(bpm==101);tap(180,301);assert(playing);
-    tap(180,301);assert(!playing);snap("toolbox-metronome.ppm");
-    tap(127,48);assert(page==HOME);
-    tap(180,131);assert(page==WHISTLE);tap(180,125);assert(instrument==1);
-    tap(233,175);assert(selected_note==1);
-    tap(127,218);assert(selected_note==2);
-    tap(233,218);assert(selected_note==3);
-    tap(259,48);assert(volume==3);tap(177,48);assert(volume==2);
+    swipe(true,1);assert(page==HOME);snap("toolbox-more.ppm");swipe(false,0);
+    tap(180,98);assert(page==METRONOME);tap(291,151);assert(bpm==101);
+    tap(180,284);assert(playing);tap(180,284);assert(!playing);
+    snap("toolbox-metronome.ppm");
+    swipe(true,1);tap(291,283);assert(volume==3);assert(swipe_position(deck)==1);
+    tap(69,283);assert(volume==2);snap("toolbox-rhythm.ppm");tap(180,49);assert(page==HOME);
+    tap(180,157);assert(page==WHISTLE);tap(180,153);assert(instrument==1);
+    swipe(true,1);tap(245,153);assert(selected_note==1);
+    tap(115,220);assert(selected_note==2);tap(245,220);assert(selected_note==3);
     snap("toolbox-whistle.ppm");
-    tap(274,125);assert(instrument==2);
-    tap(285,204);assert(chromatic_note%12==7); /* G */
-    int old=chromatic_note;tap(294,279);assert(chromatic_note==old+12);
-    snap("toolbox-chromatic.ppm");
-    tap(86,125);assert(instrument==0);tap(264,218);assert(selected_note==5);
-    snap("toolbox-guitar-tuning.ppm");tap(129,314);assert(page==WHISTLE_SETTINGS);
-    tap(294,156);assert(a4==441);tap(127,48);assert(page==WHISTLE);
-    tap(127,48);
-    tap(180,170);assert(page==SCALES);tap(280,241); /* outside controls; no change */
-    snap("toolbox-scale.ppm");tap(127,48);
-    tap(180,209);assert(page==CHORDS);tap(294,119);assert(root==1);
-    snap("toolbox-keys.ppm");tap(80,290);assert(view==1&&shape_count>0);
-    snap("toolbox-guitar.ppm");tap(233,324);assert(page==FINDER);
-    tap(69,200);assert(selected_mask&1);snap("toolbox-finder.ppm");
-    tap(127,48);assert(page==CHORDS);tap(127,48);assert(page==HOME);
-    tap(180,248);assert(page==FIFTHS);tap(235,88);assert(circle==1);
-    snap("toolbox-fifths.ppm");tap(180,38);assert(page==HOME);
-    /* Select BT playback and verify the audio worker opens a remote stream
-       without opening/attenuating the wired DAC. */
-    tap(115,289);assert(audio_out_bluetooth_active());
-    tap(180,92);assert(page==METRONOME);int wired=dac_opens;
-    tap(259,48);assert(bt_volume==3&&volume==2);
-    tap(180,301);for(int i=0;i<100&&!remote_opens;++i)usleep(1000);
-    assert(remote_opens&&dac_opens==wired);
-    tap(127,48);assert(page==HOME&&!playing);
-    /* Tuner reuses the paired link, and Back cancels a pending microphone request. */
-    tap(245,289);assert(page==TUNER&&audio_out_bluetooth_active()&&mic.state==MIC_CONNECTING&&mic_requests==1);
-    assert(pending_callback&&pending_context==&mic);
-    tap(127,48);assert(page==HOME&&!pending_callback&&audio_out_bluetooth_active());
-    tap(245,289);assert(page==TUNER&&mic_requests==2&&mic.state==MIC_CONNECTING);
-    snap("toolbox-tuner-opening.ppm");
-    tap(177,48);assert(a4==440);
+    swipe(false,0);tap(278,153);assert(instrument==2);
+    swipe(true,1);tap(285,208);assert(chromatic_note%12==7);
+    snap("toolbox-chromatic.ppm");swipe(true,2);
+    int old=chromatic_note;tap(291,151);assert(chromatic_note==old+12);
+    tap(180,283);assert(page==WHISTLE_SETTINGS);
+    tap(291,153);assert(a4==441);tap(180,49);assert(page==WHISTLE);
+    tap(82,153);assert(instrument==0);swipe(true,1);tap(275,220);assert(selected_note==5);
+    snap("toolbox-guitar-tuning.ppm");tap(180,49);assert(page==HOME);
+    tap(180,216);assert(page==SCALES);snap("toolbox-scale.ppm");
+    swipe(true,1);snap("toolbox-scale-diagram.ppm");tap(180,49);
+    tap(180,275);assert(page==CHORDS);tap(291,154);assert(root==1);
+    swipe(true,1);snap("toolbox-keys.ppm");tap(180,283);assert(view==1&&shape_count>0);
+    snap("toolbox-guitar.ppm");swipe(true,2);tap(180,282);assert(page==FINDER);
+    tap(69,210);assert(selected_mask&1);snap("toolbox-finder.ppm");
+    tap(180,49);assert(page==CHORDS);tap(180,49);assert(page==HOME);
+    swipe(true,1);tap(180,98);assert(page==FIFTHS);tap(236,96);assert(circle==1);
+    snap("toolbox-fifths.ppm");tap(180,45);assert(page==HOME);
+    swipe(true,1);tap(180,220);assert(audio_out_bluetooth_active());swipe(false,0);
+    tap(180,98);assert(page==METRONOME);int wired=dac_opens;
+    swipe(true,1);tap(291,283);assert(bt_volume==3&&volume==2);swipe(false,0);
+    tap(180,284);for(int i=0;i<100&&!remote_opens;++i)usleep(1000);
+    assert(remote_opens&&dac_opens==wired);tap(180,49);assert(page==HOME&&!playing);
+    swipe(true,1);tap(180,159);assert(page==TUNER&&audio_out_bluetooth_active()&&mic.state==MIC_CONNECTING&&mic_requests==1);
+    assert(pending_callback&&pending_context==&mic);tap(180,49);assert(page==HOME&&!pending_callback&&audio_out_bluetooth_active());
+    swipe(true,1);tap(180,159);assert(page==TUNER&&mic_requests==2&&mic.state==MIC_CONNECTING);
+    snap("toolbox-tuner-opening.ppm");swipe(true,1);tap(69,180);assert(a4==440);swipe(false,0);
     mic.state=MIC_LISTENING;mic.rate=8000;mic.pitch=(TunerPitch){.hz=440,.confidence=.98,.rms=1000};rebuild=true;step(0,0,0);
     assert(!strcmp(lv_label_get_text(tune_note),"A4"));snap("toolbox-tuner-live.ppm");
-    tap(180,126);assert(mic_mode==1);tap(180,126);assert(mic_mode==2);
+    tap(180,137);assert(mic_mode==1);tap(180,137);assert(mic_mode==2);
     mic.pitch.hz=443;refresh_tuner();assert(strstr(lv_label_get_text(tune_status),"Sharp"));
-    step(0,0,0);snap("toolbox-tuner-sharp.ppm");tap(133,323);assert(mic.state==MIC_READY);
-    tap(127,48);assert(page==HOME&&mic.state==MIC_OFF&&audio_out_bluetooth_active());
-    tap(180,92);assert(page==METRONOME);
-    int remote=remote_opens;tap(180,301);for(int i=0;i<100&&remote_opens==remote;++i)usleep(1000);
-    assert(remote_opens>remote&&dac_opens==wired);tap(127,48);
-    atomic_store(&wireless,false);tap(245,289);
+    step(0,0,0);snap("toolbox-tuner-sharp.ppm");tap(180,292);assert(mic.state==MIC_READY);
+    tap(180,49);assert(page==HOME&&mic.state==MIC_OFF&&audio_out_bluetooth_active());
+    tap(180,98);assert(page==METRONOME);
+    int remote=remote_opens;tap(180,284);for(int i=0;i<100&&remote_opens==remote;++i)usleep(1000);
+    assert(remote_opens>remote&&dac_opens==wired);tap(180,49);
+    atomic_store(&wireless,false);swipe(true,1);tap(180,159);
     assert(page==TUNER&&mic.state==MIC_ERROR&&!strcmp(mic.message,"Bluetooth not connected")&&mic_requests==2);
-    snap("toolbox-bt-tuner.ppm");
-    tap(180,284);assert(page==HOME&&audio_out_bluetooth_active()); /* Bluetooth menu shortcut */
+    snap("toolbox-bt-tuner.ppm");tap(180,273);assert(page==HOME&&audio_out_bluetooth_active());
     stop_sound();lv_indev_delete(indev);lv_disp_remove(display);lv_mem_free(d.draw_ctx);
     puts("Toolbox touch navigation, controls and keyboard selection passed");
 }

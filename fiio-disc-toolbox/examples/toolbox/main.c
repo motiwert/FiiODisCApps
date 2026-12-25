@@ -65,6 +65,7 @@ static uint32_t monotonic_ms(void)
 }
 #include "theory.h"
 #include "reference.h"
+#include "swipe_deck.h"
 
 static volatile sig_atomic_t done;
 static void quit(int sig){(void)sig;done=1;}
@@ -126,6 +127,9 @@ enum { BACK=1, EXIT_APP, VOLUME_DOWN, VOLUME_UP, BPM_DOWN, BPM_UP, TAP, METER, S
        ROOT_DOWN,ROOT_UP,TYPE_DOWN,TYPE_UP,VIEW,INVERSION,VOICING,DIRECTION,
        FIND, CLEAR, WHISTLE_OPTIONS, OCT_DOWN, OCT_UP, BT_OUTPUT, MIC_PAUSE_RESUME, MIC_MODE, PRESET_BASE=70, STRING_BASE=80, CHROMATIC_BASE=90, CIRCLE_BASE=110, NOTE_BASE=200, HOME_BASE=300 };
 static const unsigned bg=0x0d1727, panel=0x20344b, mint=0x79ebd0, gold=0xffc27c, white=0xf0f6ff, muted=0xa1b9ce;
+static lv_obj_t *deck;
+static int last_page=-1;
+static unsigned panel_number;
 static lv_obj_t *screen,*toolbox_screen,*audio_label,*header_label,*tune_note,*tune_hz,*tune_cents,*tune_pointer,*tune_status;
 static bool rebuild;
 static int page=HOME,volume=2,bt_volume=2,bpm=100,beats=4,sub=1,ramp=0;
@@ -282,24 +286,22 @@ static void on_click(lv_event_t *e){
     if(page==CHORDS&&view)compute_shapes();
     audio_update();rebuild=true;
 }
-static void hdr(const char *title,bool audio){
-    button_at("Back",-53,-132,64,39,BACK,panel,14);
-    if(audio){
-        char s[24];snprintf(s,sizeof s,"%s %d",audio_out_bluetooth_active()?"BT":"Vol",*active_volume());
-        button_at("-", -3,-132,30,34,VOLUME_DOWN,panel,20);
-        label_at(screen,s,37,-132,14,white);
-        button_at("+",79,-132,32,34,VOLUME_UP,panel,20);
-    }
-    header_label=label_at(screen,title,0,-96,24,mint);
+static void new_panel(const char *title,bool back,const char *hint){
+    screen=swipe_panel(deck,panel_number++);
+    if(back){
+        button_at("Back",0,-131,116,46,BACK,panel,20);
+        header_label=label_at(screen,title,0,-85,24,mint);
+    }else header_label=label_at(screen,title,0,-132,20,mint);
+    if(hint)swipe_hint(screen,hint,muted);
 }
 static void adjust(const char *s,int y,int minus,int plus){
-    button_at("-", -114,y,40,40,minus,panel,20);
+    button_at("-", -111,y,64,59,minus,panel,24);
     label_at(screen,s,0,y,20,white);
-    button_at("+",114,y,40,40,plus,panel,20);
+    button_at("+",111,y,64,59,plus,panel,24);
 }
-static void audio_footer(void){
-    audio_label=label_at(screen,"",0,147,14,muted);
-    last_audio=-1;
+static void volume_row(int y){
+    char s[24];snprintf(s,sizeof s,"%s %d",audio_out_bluetooth_active()?"BT":"Volume",*active_volume());
+    adjust(s,y,VOLUME_DOWN,VOLUME_UP);
 }
 static void show_keyboard(const int *notes,int n,unsigned mask,bool filter,bool reverse,int y){
     int start=reverse?60:48,end=start+24;
@@ -376,152 +378,168 @@ static void refresh_tuner(void){
     snprintf(text,sizeof text,"%+.1f cents",cents);lv_label_set_text(tune_cents,text);
     lv_obj_set_style_text_color(tune_cents,lv_color_hex(color),0);
     float clamped=fmaxf(-50,fminf(50,cents));
-    lv_obj_set_pos(tune_pointer,180+(int)lroundf(clamped*2)-5,253);
+    lv_obj_set_pos(tune_pointer,180+(int)lroundf(clamped*2)-5,227);
     lv_obj_set_style_bg_color(tune_pointer,lv_color_hex(color),0);
     lv_obj_clear_flag(tune_pointer,LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(tune_status,tuned?"In tune":cents<0?"Flat - raise pitch":"Sharp - lower pitch");
 }
 static void build_tuner(void){
-    button_at("Back",-53,-132,64,39,BACK,panel,14);
-    button_at("-", -3,-132,30,34,CAL_DOWN,panel,20);
-    char s[48];snprintf(s,sizeof s,"A4 %d",a4);label_at(screen,s,37,-132,14,white);
-    button_at("+",79,-132,32,34,CAL_UP,panel,20);
-    label_at(screen,"BT tuner",0,-96,24,mint);
+    char s[64];
+    new_panel("BT tuner",true,"Swipe up: calibration");
     if(mic.state==MIC_LISTENING||mic.state==MIC_READY){
         const char *mode[]={"Chromatic","Guitar","Violin"};
-        snprintf(s,sizeof s,"%s  >",mode[mic_mode]);button_at(s,0,-54,160,34,MIC_MODE,panel,14);
-        tune_note=label_at(screen,"--",0,-11,24,mint);
-        tune_hz=label_at(screen,"-- Hz",0,22,20,white);
-        tune_cents=label_at(screen,"-- cents",0,48,14,muted);
-        rect(80,261,200,5,panel,-1);rect(175,256,10,15,mint,-1);
-        for(int x=80;x<=280;x+=50)rect(x-1,258,2,11,muted,-1);
+        snprintf(s,sizeof s,"%s  >",mode[mic_mode]);button_at(s,0,-43,220,52,MIC_MODE,panel,20);
+        tune_note=label_at(screen,"--",0,-6,24,mint);
+        tune_hz=label_at(screen,"-- Hz",0,18,20,white);
+        tune_cents=label_at(screen,"-- cents",0,40,14,muted);
+        rect(80,235,200,5,panel,-1);rect(175,230,10,15,mint,-1);
+        for(int x=80;x<=280;x+=50)rect(x-1,232,2,11,muted,-1);
         tune_pointer=lv_obj_create(screen);lv_obj_remove_style_all(tune_pointer);
         lv_obj_set_size(tune_pointer,10,21);lv_obj_set_style_radius(tune_pointer,4,0);
         lv_obj_set_style_bg_opa(tune_pointer,LV_OPA_COVER,0);
         lv_obj_clear_flag(tune_pointer,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
-        label_at(screen,"-50", -100,96,14,muted);label_at(screen,"0",0,96,14,muted);label_at(screen,"+50",100,96,14,muted);
-        tune_status=label_at(screen,"Play one note",0,117,14,muted);
-        button_at(mic.state==MIC_LISTENING?"Pause":"Listen",0,143,118,30,MIC_PAUSE_RESUME,mint,14);
-        refresh_tuner();return;
-    }
-    if(mic.state==MIC_CONNECTING){
+        lv_obj_add_flag(tune_pointer,LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+        tune_status=label_at(screen,"Play one note",0,71,14,muted);
+        button_at(mic.state==MIC_LISTENING?"Pause":"Listen",0,107,168,50,MIC_PAUSE_RESUME,mint,20);
+        refresh_tuner();
+    }else if(mic.state==MIC_CONNECTING){
         lv_obj_t *l=label_at(screen,mic.message,0,-5,20,white);
         lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-        label_at(screen,"Using connected headset",0,55,14,muted);return;
+        label_at(screen,"Using connected headset",0,55,14,muted);
+    }else{
+        lv_obj_t *l=label_at(screen,mic.state==MIC_ERROR?mic.message:"Bluetooth not connected",0,-5,20,gold);
+        lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+        label_at(screen,"Connect a headset in Bluetooth",0,55,14,muted);
+        button_at("Bluetooth menu",0,93,224,56,BT_OUTPUT,mint,20);
     }
-    lv_obj_t *l=label_at(screen,mic.state==MIC_ERROR?mic.message:"Bluetooth not connected",0,-5,20,gold);
-    lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
-    label_at(screen,"Connect a headset in Bluetooth",0,55,14,muted);
-    button_at("Bluetooth menu",0,104,190,43,BT_OUTPUT,mint,20);
+    new_panel("Calibration",true,"Swipe down: tuner");
+    snprintf(s,sizeof s,"A4 %d Hz",a4);adjust(s,0,CAL_DOWN,CAL_UP);
 }
 static void build_ui(void){
-    screen=lv_scr_act();if(!toolbox_screen)toolbox_screen=screen;
-    if(screen!=toolbox_screen)return;
-    lv_obj_clean(screen);lv_obj_clear_flag(screen,LV_OBJ_FLAG_SCROLLABLE);
-    tune_note=tune_hz=tune_cents=tune_pointer=tune_status=NULL;
-    lv_obj_set_style_bg_color(screen,lv_color_hex(bg),0);audio_label=NULL;
+    lv_obj_t *root_screen=lv_scr_act();if(!toolbox_screen)toolbox_screen=root_screen;
+    if(root_screen!=toolbox_screen)return;
+    unsigned previous=last_page==page&&deck?swipe_position(deck):0;
+    last_page=page;
+    lv_obj_clean(root_screen);
+    lv_obj_set_style_bg_color(root_screen,lv_color_hex(bg),0);
+    deck=swipe_deck(root_screen);panel_number=0;
+    screen=root_screen;
+    tune_note=tune_hz=tune_cents=tune_pointer=tune_status=NULL;audio_label=NULL;
     char s[128];
     if(page==HOME){
-        label_at(screen,"Musician's Toolbox",0,-132,20,mint);
-        const char *names[]={"Metronome","Tuning whistle","Scales","Chord dictionary","Circle of fifths"};
-        for(int i=0;i<5;++i)button_at(names[i],0,-88+i*39,i==0||i==4?218:248,36,HOME_BASE+i+1,panel,20);
-        button_at(audio_out_bluetooth_active()?"BT connected":"Bluetooth",-65,109,120,34,BT_OUTPUT,panel,14);
-        button_at("BT tuner",65,109,120,34,HOME_BASE+TUNER,mint,14);
-        button_at("Exit",0,149,80,30,EXIT_APP,panel,14);
+        new_panel("Musician's Toolbox",false,"Swipe up: more tools");
+        const char *names[]={"Metronome","Tuning whistle","Scales","Chord dictionary"};
+        for(int i=0;i<4;++i)button_at(names[i],0,-82+i*59,i==3?236:250,52,HOME_BASE+i+1,panel,20);
+        new_panel("More tools",false,"Swipe down: tools");
+        button_at("Circle of fifths",0,-82,250,54,HOME_BASE+FIFTHS,panel,20);
+        button_at("BT tuner",0,-21,250,54,HOME_BASE+TUNER,mint,20);
+        button_at(audio_out_bluetooth_active()?"BT connected":"Bluetooth",0,40,250,54,BT_OUTPUT,panel,20);
+        button_at("Exit",0,101,154,52,EXIT_APP,panel,20);
     }else if(page==TUNER){
         build_tuner();
     }else if(page==METRONOME){
-        hdr("Metronome",true);
-        snprintf(s,sizeof s,"%d BPM",bpm);adjust(s,-49,BPM_DOWN,BPM_UP);
-        button_at("Tap tempo",0,-3,158,36,TAP,panel,20);
-        snprintf(s,sizeof s,"%d beats",beats);button_at(s,-70,42,126,38,METER,panel,14);
-        snprintf(s,sizeof s,"Subdiv %d",sub);button_at(s,70,42,126,38,SUBDIVISION,panel,14);
-        snprintf(s,sizeof s,ramp?"Ramp +%d / 4 bars":"Ramp off",ramp);button_at(s,0,83,190,35,RAMP,panel,14);
-        button_at(playing?"Stop":"Start",0,121,125,37,PLAY_SOUND,mint,20);audio_footer();
+        new_panel("Metronome",true,"Swipe up: rhythm options");
+        snprintf(s,sizeof s,"%d BPM",bpm);adjust(s,-29,BPM_DOWN,BPM_UP);
+        button_at("Tap tempo",0,39,224,56,TAP,panel,20);
+        button_at(playing?"Stop":"Start",0,104,182,56,PLAY_SOUND,mint,20);
+        new_panel("Rhythm options",true,"Swipe down: metronome");
+        snprintf(s,sizeof s,"%d beats",beats);button_at(s,-73,-28,136,58,METER,panel,20);
+        snprintf(s,sizeof s,"Subdiv %d",sub);button_at(s,73,-28,136,58,SUBDIVISION,panel,20);
+        snprintf(s,sizeof s,ramp?"Ramp +%d / 4 bars":"Ramp off",ramp);button_at(s,0,38,244,56,RAMP,panel,20);
+        volume_row(103);
+        audio_label=NULL;last_audio=-1;
     }else if(page==WHISTLE){
-        hdr("Tuning whistle",true);
+        new_panel("Tuning whistle",true,"Swipe up: choose note");
         const char *presets[]={"Guitar","Violin","Chromatic"};
-        for(int i=0;i<3;++i)button_at(presets[i],-94+i*94,-55,90,38,PRESET_BASE+i,instrument==i?mint:panel,14);
+        for(int i=0;i<3;++i)button_at(presets[i],-98+i*98,-27,94,54,PRESET_BASE+i,instrument==i?mint:panel,14);
         int midi=instrument==0?guitar[selected_note]:instrument==1?violin[selected_note]:chromatic_note;
+        snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));
+        adjust(s,39,NOTE_DOWN,NOTE_UP);
+        button_at(playing?"Stop":"Sound",0,104,182,56,PLAY_SOUND,mint,20);
+        new_panel("Choose note",true,"Swipe up: audio options");
         if(instrument==2){
-            for(int i=0;i<12;++i)button_at(note_names[i],-105+(i%4)*70,-13+(i/4)*37,64,33,CHROMATIC_BASE+i,midi%12==i?mint:panel,20);
-            snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));
-            button_at("Oct -",-107,99,58,34,OCT_DOWN,panel,14);
-            label_at(screen,s,0,99,20,white);
-            button_at("Oct +",107,99,58,34,OCT_UP,panel,14);
+            for(int i=0;i<12;++i)button_at(note_names[i],-105+(i%4)*70,-30+(i/4)*58,64,52,CHROMATIC_BASE+i,midi%12==i?mint:panel,20);
         }else{
             const int *strings=instrument==0?guitar:violin;
             int count=instrument==0?6:4,cols=instrument==0?3:2;
             for(int i=0;i<count;++i){
                 int note=strings[i];snprintf(s,sizeof s,"%s%d",note_names[note%12],note/12-1);
-                button_at(s,cols==3?-84+(i%3)*84:-53+(i%2)*106,-5+(i/cols)*43,cols==3?77:100,39,STRING_BASE+i,selected_note==i?mint:panel,20);
+                button_at(s,cols==3?-95+(i%3)*95:-65+(i%2)*130,-27+(i/cols)*67,cols==3?88:120,60,STRING_BASE+i,selected_note==i?mint:panel,20);
             }
-            snprintf(s,sizeof s,"%s%d  %.1f Hz",note_names[midi%12],midi/12-1,frequency(midi,a4));
-            label_at(screen,s,0,84,20,white);
         }
-        button_at("Options",-51,134,88,34,WHISTLE_OPTIONS,panel,14);
-        button_at(playing?"Stop":"Sound",51,134,90,34,PLAY_SOUND,mint,14);
-        audio_label=header_label;last_audio=-1;
+        new_panel("Audio options",true,"Swipe down: notes");
+        if(instrument==2){snprintf(s,sizeof s,"Octave %d",midi/12-1);adjust(s,-29,OCT_DOWN,OCT_UP);}
+        volume_row(36);
+        button_at("Reference options",0,103,224,55,WHISTLE_OPTIONS,panel,20);
+        audio_label=NULL;last_audio=-1;
     }else if(page==WHISTLE_SETTINGS){
-        hdr("Reference options",true);
-        snprintf(s,sizeof s,"A4 = %d Hz",a4);adjust(s,-24,CAL_DOWN,CAL_UP);
-        button_at(timbre?"Reed":"Pure",0,35,148,42,TIMBRE,panel,20);
-        button_at(playing?"Stop":"Sound",0,93,138,42,PLAY_SOUND,mint,20);audio_footer();
+        new_panel("Reference options",true,NULL);
+        snprintf(s,sizeof s,"A4 = %d Hz",a4);adjust(s,-27,CAL_DOWN,CAL_UP);
+        button_at(timbre?"Reed":"Pure",0,39,210,56,TIMBRE,panel,20);
+        button_at(playing?"Stop":"Sound",0,104,182,56,PLAY_SOUND,mint,20);
+        audio_label=NULL;last_audio=-1;
     }else if(page==SCALES||page==CHORDS){
         bool chord=page==CHORDS;const Formula *f=chord?&chords[chord_type]:&scales[scale_type];
-        hdr(chord?"Chord dictionary":"Scales",true);
-        snprintf(s,sizeof s,"%s",note_names[root]);adjust(s,-61,ROOT_DOWN,ROOT_UP);
-        button_at("<",-132,-20,35,32,TYPE_DOWN,panel,14);
-        button_at(f->name,0,-20,218,32,TYPE_UP,panel,14);
-        button_at(">",132,-20,35,32,TYPE_UP,panel,14);
-        /* Move diagram below selector row; actual diagram coordinates are absolute. */
+        new_panel(chord?"Chord dictionary":"Scales",true,"Swipe up: notes & diagram");
+        snprintf(s,sizeof s,"Root: %s",note_names[root]);adjust(s,-26,ROOT_DOWN,ROOT_UP);
+        button_at("<",-124,39,47,56,TYPE_DOWN,panel,20);
+        button_at(f->name,0,39,188,56,TYPE_UP,panel,14);
+        button_at(">",124,39,47,56,TYPE_UP,panel,20);
+        button_at(playing?"Stop":chord?"Sound":"Drill",0,104,180,56,PLAY_SOUND,mint,20);
+        new_panel(chord?"Chord notes":"Scale notes",true,"Swipe up: options");
+        formula_notes(root,f,s,sizeof s);label_at(screen,s,0,-36,14,white);
         if(chord&&view){compute_shapes();chord_grid();}
         else if(!chord&&view){guitar_grid(notes_mask(root,f));}
         else{
             int notes[7];if(chord)keyboard_voicing(root,f,inversion,notes);
-            show_keyboard(chord?notes:NULL,chord?f->count:0,notes_mask(root,f),chord,false,180);
+            show_keyboard(chord?notes:NULL,chord?f->count:0,notes_mask(root,f),chord,false,167);
         }
-        formula_notes(root,f,s,sizeof s);label_at(screen,s,0,81,14,white);
-        button_at(view?"Guitar":"Keys",-100,110,86,32,VIEW,panel,14);
+        button_at(view?"Guitar":"Keyboard",0,103,192,52,VIEW,panel,20);
+        new_panel(chord?"Chord options":"Scale options",true,"Swipe down: diagram");
         if(chord){
-            snprintf(s,sizeof s,"Inv %d",inversion);button_at(s,0,110,83,32,INVERSION,panel,14);
-            button_at(playing?"Stop":"Sound",100,110,85,32,PLAY_SOUND,mint,14);
-            if(view){snprintf(s,sizeof s,"Shape %d/%d",shape_count?voicing+1:0,shape_count);button_at(s,-49,144,96,28,VOICING,panel,14);}
-            button_at("Find",view?53:0,144,70,28,FIND,panel,14);
-            audio_label=header_label;last_audio=-1;
+            snprintf(s,sizeof s,"Inversion %d",inversion);button_at(s,0,-25,230,56,INVERSION,panel,20);
+            if(view){snprintf(s,sizeof s,"Shape %d/%d",shape_count?voicing+1:0,shape_count);button_at(s,0,39,230,56,VOICING,panel,20);}
+            button_at("Find chord",0,102,210,54,FIND,panel,20);
+            new_panel("Volume",true,"Swipe down: options");volume_row(15);
         }else{
-            button_at(descending?"Down":"Up",0,110,80,32,DIRECTION,panel,14);
-            button_at(playing?"Stop":"Drill",100,110,85,32,PLAY_SOUND,mint,14);
-            audio_footer();
+            button_at(descending?"Descending":"Ascending",0,-26,230,56,DIRECTION,panel,20);
+            volume_row(43);
         }
+        audio_label=NULL;last_audio=-1;
     }else if(page==FIFTHS){
-        button_at("Back",0,-144,90,28,BACK,panel,14);
-        static const int roots[]={0,7,2,9,4,11,6,1,8,3,10,5};
+        screen=swipe_panel(deck,panel_number++);
+        button_at("Back",0,-135,116,43,BACK,panel,20);
         static const char *major[]={"C","G","D","A","E","B","F#","Db","Ab","Eb","Bb","F"};
         static const char *minor[]={"Am","Em","Bm","F#m","C#m","G#m","D#m","Bbm","Fm","Cm","Gm","Dm"};
         for(int i=0;i<12;++i){
-            double a=i*M_PI/6.;int x=(int)lround(111*sin(a)),y=4-(int)lround(111*cos(a));
+            double a=i*M_PI/6.;int x=(int)lround(112*sin(a)),y=24-(int)lround(112*cos(a));
             snprintf(s,sizeof s,"%s\n%s",major[i],minor[i]);
-            button_at(s,x,y,54,42,CIRCLE_BASE+i,i==circle?mint:panel,14);
+            button_at(s,x,y,56,46,CIRCLE_BASE+i,i==circle?mint:panel,14);
         }
-        label_at(screen,major[circle],0,-45,24,mint);
-        label_at(screen,minor[circle],0,-14,20,white);
+        label_at(screen,major[circle],0,-35,24,mint);
+        label_at(screen,minor[circle],0,-4,20,white);
         int signatures=circle<=6?circle:12-circle;
-        snprintf(s,sizeof s,"%d %s",signatures,circle==0?"accidentals":circle<=6?(signatures==1?"sharp":"sharps"):(signatures==1?"flat":"flats"));label_at(screen,s,0,15,14,muted);
-        int r=roots[circle];(void)r;snprintf(s,sizeof s,"IV %s   V %s",circle==7?"Gb":major[(circle+11)%12],circle==6?"C#":major[(circle+1)%12]);label_at(screen,s,0,41,14,gold);
+        snprintf(s,sizeof s,"%d %s",signatures,circle==0?"accidentals":circle<=6?(signatures==1?"sharp":"sharps"):(signatures==1?"flat":"flats"));label_at(screen,s,0,25,14,muted);
+        snprintf(s,sizeof s,"IV %s   V %s",circle==7?"Gb":major[(circle+11)%12],circle==6?"C#":major[(circle+1)%12]);label_at(screen,s,0,51,14,gold);
     }else if(page==FINDER){
-        hdr("Find chord",false);
-        label_at(screen,"Tap the notes of a chord",0,-53,14,muted);
-        show_keyboard(NULL,0,selected_mask,false,true,144);
+        new_panel("Find chord",true,NULL);
+        label_at(screen,"Tap the notes of a chord",0,-44,14,muted);
+        show_keyboard(NULL,0,selected_mask,false,true,157);
         int roots[24],types[24];unsigned found=reverse_chords(selected_mask,roots,types);
         if(found){char result[90]="";for(unsigned i=0;i<found&&i<3;++i){
             char line[32];snprintf(line,sizeof line,"%s%s %s",i?" / ":"",note_names[roots[i]],chords[types[i]].name);
             strncat(result,line,sizeof result-strlen(result)-1);
-        }lv_obj_t *l=label_at(screen,result,0,72,14,mint);lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);}
-        else label_at(screen,selected_mask?"No exact match":"Choose notes",0,70,20,white);
-        button_at("Clear",0,117,100,39,CLEAR,panel,20);
+        }lv_obj_t *l=label_at(screen,result,0,66,14,mint);lv_obj_set_width(l,250);lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);}
+        else label_at(screen,selected_mask?"No exact match":"Choose notes",0,66,20,white);
+        button_at("Clear",0,117,150,50,CLEAR,panel,20);
     }
-    rebuild=false;
+    if(page==METRONOME||page==WHISTLE||page==WHISTLE_SETTINGS||page==CHORDS||page==SCALES){
+        lv_obj_t *first=lv_obj_get_child(deck,0);
+        audio_label=lv_obj_get_child(first,1);
+        last_audio=-1;
+    }
+    if(previous>=panel_number)previous=panel_number-1;
+    swipe_go(deck,previous);rebuild=false;
 }
 int main(void){
     signal(SIGTERM,quit);
@@ -601,7 +619,7 @@ int main(void){
         int current=atomic_load(&audio_status);
         if(audio_label&&current!=last_audio){
             last_audio=current;
-            lv_label_set_text(audio_label,current==AUDIO_ERROR?"Audio error - retry":current==AUDIO_STARTING?"Opening audio...":page==CHORDS?"Chord dictionary":page==WHISTLE?"Tuning whistle":"");
+            lv_label_set_text(audio_label,current==AUDIO_ERROR?"Audio error - retry":current==AUDIO_STARTING?"Opening audio...":page==METRONOME?"Metronome":page==WHISTLE?"Tuning whistle":page==WHISTLE_SETTINGS?"Reference options":page==CHORDS?"Chord dictionary":"Scales");
         }
         lv_timer_handler();usleep(5000);
     }
