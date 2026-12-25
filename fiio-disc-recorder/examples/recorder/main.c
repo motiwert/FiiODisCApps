@@ -45,9 +45,12 @@ static bool open_touch(const char *path)
     return opened;
 }
 
+#include "exit_swipe.h"
+static void check_exit_swipe(lv_indev_drv_t *driver, const lv_indev_data_t *data);
 static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     data->continue_reading = evdev_read(driver, data);
+    check_exit_swipe(driver,data);
 }
 
 static uint32_t monotonic_ms(void)
@@ -240,11 +243,11 @@ static void draw(void) {
             text("Voice memo",FONT(14),MUTED,250,182);
             button(RECEIVE_AUDIO,180,232,264,65,"BT audio receiver",MINT);
             text("High-quality stereo WAV",FONT(14),MUTED,260,278);
-            swipe_hint(rec_parent,"Swipe up: more",MUTED);
+            swipe_hint(rec_parent,"Up: more / Left: exit",MUTED);
             rec_parent=swipe_panel(rec_deck,1);
             caption("MORE OPTIONS",MINT);
             button(OLD_MEMOS,180,139,242,66,"Old WAVs",TILE);
-            button(EXIT_APP,180,224,242,66,"Exit",TILE);
+            text("Swipe left to exit",FONT(20),MUTED,240,224);
             swipe_hint(rec_parent,"Swipe down: recorder",MUTED);
             rec_parent=NULL;swipe_go(rec_deck,0);
             break;
@@ -385,7 +388,7 @@ static void draw(void) {
             text(message,FONT(20),PALE,323,162);
             text(receiver_mode?"Check card and Bluetooth source.":"Check the card and headset.",FONT(14),MUTED,300,201);
             button(HOME_PAGE,180,254,174,50,"Start over",MINT);
-            button(EXIT_APP,180,311,110,43,"Exit",TILE);
+            text("Swipe left to exit",FONT(14),MUTED,240,311);
             break;
     }
 }
@@ -394,6 +397,10 @@ static void build_ui(void) {
     lv_obj_set_style_bg_color(lv_scr_act(), lv_color_hex(BG),0);
     lv_obj_clear_flag(lv_scr_act(), LV_OBJ_FLAG_SCROLLABLE);
     show(HOME,""); draw();
+}
+static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
+    static ExitSwipe g;
+    if(exit_swipe_feed(&g,driver,data,state!=RECORDING&&state!=CONVERTING&&state!=CONFIRM_DELETE))done=1;
 }
 int main(void){
     signal(SIGTERM,quit);

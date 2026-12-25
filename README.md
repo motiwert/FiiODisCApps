@@ -26,7 +26,7 @@ To update, exit the app, copy the new files over the same folder and reinstall f
 
 ## Larger touch controls
 
-Swipe up or down to move between full-screen control pages. Trainer has separate playback, pitch/tempo and audio-output pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages.
+Swipe up or down to move between full-screen control pages. Trainer has separate playback, pitch/tempo and audio-output pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages. **Swipe left on the app controls to exit**: Theremin requires Settings, and Visualizations requires visible controls so playing/Plasma gestures remain available. Finish or cancel an active file edit, export or recording before exiting.
 
 ## Theremin
 
@@ -45,7 +45,9 @@ To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch
 - Adjust pitch from −6 to +6 semitones and speed from 50% to 150% in 5% steps.
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
 - Large changes can introduce audible artifacts, especially on vocals and percussion.
-- Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.
+- Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key on both the playback and pitch pages, updating as you change pitch. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.
+
+Trainer and Visualizations have an **Auto next: ON/OFF** switch on the audio-output page. It is off when the app starts; when enabled, natural completion advances to the next recognized audio file in the current folder, stopping at the end. Manual Stop and errors do not advance.
 
 ## Musician's Toolbox
 

@@ -52,9 +52,12 @@ static bool open_touch(const char *path)
     return opened;
 }
 
+#include "exit_swipe.h"
+static void check_exit_swipe(lv_indev_drv_t *driver, const lv_indev_data_t *data);
 static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     data->continue_reading = evdev_read(driver, data);
+    check_exit_swipe(driver,data);
 }
 
 static uint32_t monotonic_ms(void)
@@ -279,15 +282,19 @@ static void build_ui(void){
     plus=lv_obj_get_parent(button(LV_SYMBOL_PLUS,107,-35,65,HIGHER));
     timbre=button("Classic",0,38,230,MODE);
     button("Play pad",0,92,166,PAD);
-    swipe_hint(control_parent,"Swipe up: audio",0xb3cadb);
+    swipe_hint(control_parent,"Up: audio / Left: exit",0xb3cadb);
     control_parent=swipe_panel(settings_deck,1);
     label(control_parent,"Audio settings",0,-130,20,0x69f0d3);
     btkey=lv_obj_get_parent(button("Bluetooth",0,-66,230,BLUETOOTH));
-    button("Exit",0,5,230,EXIT);
+    label(control_parent,"Swipe left to exit",0,5,20,0xb3cadb);
     button("Play pad",0,79,180,PAD);
     swipe_hint(control_parent,"Swipe down: sound",0xb3cadb);
     control_parent=NULL;
     background();publish();paint(0);refresh();
+}
+static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
+    static ExitSwipe g;
+    if(exit_swipe_feed(&g,driver,data,settings_screen&&lv_scr_act()==settings_screen))done=1;
 }
 int main(void){
     signal(SIGTERM,quit);

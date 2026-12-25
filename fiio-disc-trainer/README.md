@@ -18,10 +18,12 @@ Bluetooth routing was tested with simulated audio devices. Pairing and playback 
 2. Swipe up to **Pitch & tempo**. Adjust **Pitch** by up to six semitones in either direction. For A minor to B minor use **+2**.
 3. Set **Speed** between 50% and 150% in 5% increments. Try **75%** to practice a difficult passage.
 4. Hold a plus or minus button to repeat. Tap the value to reset that row.
-5. Swipe down to the playback page. The key row estimates the original key during playback and displays the current key after transposition. For example, `Am > Bm` at +2.
+5. The original and transposed key are shown on the pitch page itself, as well as on playback. For example, `Am > Bm` at +2. The estimate updates during playback and the transposition updates immediately.
 
 
-Swipe up again from Pitch & tempo to adjust volume, connect Bluetooth or exit. Swipe down to return. The file picker still supports vertical dragging.
+Swipe up again from Pitch & tempo to adjust volume, connect Bluetooth or toggle **Auto next**. Auto next starts off for each session. Turn it on to play consecutive recognized audio files in the current folder; it stops at the end, on manual Stop or on a playback error. Pitch and speed remain selected as the next track starts. The new key is estimated separately. Automatic advance is suspended during export confirmation or export.
+
+Swipe down to return. Swipe left on playback, audio controls or the file picker to close Trainer. The file picker still supports vertical dragging. Finish or cancel the export before exiting.
 
 ## Save a high-quality MP3
 

@@ -22,6 +22,6 @@ Choose **… → Delete** to remove a file or empty folder. Check the name on th
 
 Tap a PNG, JPG, JPEG, BMP or GIF file to preview it. GIFs show the first frame. The text reader expects UTF-8. Both viewers are read-only.
 
-Drag vertically to scroll the enlarged file rows. The top menu shows storage space, folder tools and clipboard controls. The keyboard supports English and Hebrew.
+Drag vertically to scroll the enlarged file rows. Swipe left in the file browser or safe, read-only views to exit. Finish or cancel edits, deletions and active file operations first. The top menu shows storage space, folder tools and clipboard controls. The keyboard supports English and Hebrew.
 
 [Build and test instructions](../BUILDING.md) · [All DISC apps](../README.md)

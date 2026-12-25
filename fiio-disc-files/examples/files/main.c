@@ -48,9 +48,12 @@ static bool open_touch(const char *path)
     return opened;
 }
 
+#include "exit_swipe.h"
+static void check_exit_swipe(lv_indev_drv_t *driver, const lv_indev_data_t *data);
 static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     data->continue_reading = evdev_read(driver, data);
+    check_exit_swipe(driver,data);
 }
 
 static uint32_t monotonic_ms(void)
@@ -361,14 +364,14 @@ static void paint_files(void){
                           mp3_file(leaf(e.path))?LV_SYMBOL_AUDIO:LV_SYMBOL_FILE);
         lv_obj_set_style_text_color(symbols[i],lv_color_hex(e.folder?GOLD:MINT),0);
     }
-    if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
+    if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d  |  Left: exit",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
+    else lv_label_set_text(range_label,"Swipe left to exit");
     place_rows();
 }
 static void home(void){
-    item("Exit",-72,-129,66,46,EXIT,PANEL,false);
-    item(LV_SYMBOL_LIST,0,-129,66,46,TOOLS_BTN,PANEL,false);
-    if(strcmp(list.dir,ROOT))item(LV_SYMBOL_UP,72,-129,66,46,UP,PANEL,false);
-    else item(LV_SYMBOL_HOME,72,-129,66,46,REFRESH,PANEL,false);
+    item(LV_SYMBOL_LIST " Tools",-52,-129,100,46,TOOLS_BTN,PANEL,false);
+    if(strcmp(list.dir,ROOT))item(LV_SYMBOL_UP " Up",52,-129,92,46,UP,PANEL,false);
+    else item(LV_SYMBOL_HOME,52,-129,92,46,REFRESH,PANEL,false);
     title(!strcmp(list.dir,ROOT)?"TF card":leaf(list.dir),-92);
     begin_list(8,44,&first,&list.count,paint_files);
     for(int i=0;i<5;i++){
@@ -383,7 +386,7 @@ static void home(void){
         attach_row(lv_obj_get_parent(more),i,1,120);
     }
     if(!list.count)title("Empty folder",0);
-    range_label=item("",0,103,120,0,0,WHITE,true);
+    range_label=item("",0,103,234,0,0,WHITE,true);
     paint_files();
     if(*clip)item(clipop==MOVE?"Move here":"Paste",0,141,150,44,PASTE,MINT,false);
     else item("+ Folder",0,141,144,44,MKDIR,MINT,false);
@@ -538,6 +541,10 @@ static void build_ui(void){
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(INK),0);
     lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);
     strcpy(list.dir,ROOT);reload(ROOT,NULL);draw();
+}
+static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
+    static ExitSwipe g;
+    if(exit_swipe_feed(&g,driver,data,!running&&(screen==HOME||screen==TOOLS||screen==ACTIONS||screen==READER||screen==VIEWER)))done=1;
 }
 int main(void){
     signal(SIGTERM,quit);

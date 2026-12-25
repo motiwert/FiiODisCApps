@@ -71,7 +71,7 @@ static void tap(int id){
 static int pressed,px=150,py;
 static void touch_test(lv_indev_drv_t *driver,lv_indev_data_t *data){
  (void)driver;data->point=(lv_point_t){px,py};
- data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+ data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;check_exit_swipe(driver,data);
 }
 static void step(int down,int y){
  py=y;pressed=down;
@@ -282,6 +282,11 @@ int main(){
  preview_cases();
  delete_cases();
  tag_cases();
+ edit_name(NEW_DIR,"");draw();
+ px=285;step(1,180);px=235;step(1,180);px=175;step(1,180);
+ px=105;step(1,180);step(0,180);assert(!done&&screen==EDIT);
+ show(HOME);draw();px=285;step(1,180);px=235;step(1,180);px=175;step(1,180);
+ px=105;step(1,180);step(0,180);assert(done&&screen==HOME);
  lv_indev_delete(indev);
  lv_disp_remove(display);
  lv_mem_free(d.draw_ctx);

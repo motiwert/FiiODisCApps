@@ -32,7 +32,7 @@ static void flush(lv_disp_drv_t *d,const lv_area_t *r,lv_color_t *p){
     lv_disp_flush_ready(d);
 }
 static void input(lv_indev_drv_t *d,lv_indev_data_t *data){
-    (void)d;data->point=(lv_point_t){px,py};data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+    (void)d;data->point=(lv_point_t){px,py};data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;check_exit_swipe(d,data);
 }
 static void step(int down,int x,int y){
     px=x;py=y;pressed=down;
@@ -108,6 +108,8 @@ int main(void){
     atomic_store(&wireless,false);swipe(true,1);tap(180,159);
     assert(page==TUNER&&mic.state==MIC_ERROR&&!strcmp(mic.message,"Bluetooth not connected")&&mic_requests==2);
     snap("toolbox-bt-tuner.ppm");tap(180,273);assert(page==HOME&&audio_out_bluetooth_active());
+    step(1,285,180);step(1,235,180);step(1,175,180);step(1,105,180);step(0,105,180);
+    assert(done&&page==HOME);
     stop_sound();lv_indev_delete(indev);lv_disp_remove(display);lv_mem_free(d.draw_ctx);
     puts("Toolbox touch navigation, controls and keyboard selection passed");
 }

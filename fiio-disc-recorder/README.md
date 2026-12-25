@@ -12,7 +12,7 @@ Recorder saves WAV files to the microSD card from either a Bluetooth headset mic
 
 1. Close Recorder. Extract [Recorder-TF.zip](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) to the top level of your card. Merge the `apps` folder and replace the files in `apps/recorder/`. Leave the separate `Recordings` folder in place.
 2. On the DISC, open **File Browser → apps → recorder → app.json** and confirm installation, even if Recorder is already installed.
-3. Open **Recorder** from Home. Check that **RECORDER 3.0**, **Headset mic** and **BT audio receiver** appear. Swipe up for **Old WAVs** and **Exit**. No firmware update or Wi-Fi access is needed.
+3. Open **Recorder** from Home. Check that **RECORDER 3.0**, **Headset mic** and **BT audio receiver** appear. Swipe up for **Old WAVs**, or swipe left to exit when not recording or converting. Use Stop & save first while recording. No firmware update or Wi-Fi access is needed.
 
 ## Record a memo
 

@@ -33,7 +33,7 @@ static bool down;
 static void simulate(lv_indev_drv_t *drv,lv_indev_data_t *data) {
     (void)drv;
     data->point=touch;
-    data->state=down?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+    data->state=down?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;check_exit_swipe(drv,data);
 }
 static void advance(void) {
     for(int n=0;n<8;n++) {lv_tick_inc(10);lv_timer_handler();}
@@ -48,6 +48,11 @@ static void swipe_vertical(bool up){
     for(int i=1;i<=5;++i){touch.y=up?280-40*i:80+40*i;advance();}
     down=false;advance();for(int i=0;i<9;++i)advance();
     if(redraw)draw();
+}
+static void swipe_left(void){
+    touch=(lv_point_t){285,180};down=true;advance();
+    for(int i=1;i<=4;++i){touch.x=285-45*i;advance();}
+    down=false;advance();if(redraw)draw();
 }
 static void swipe_more(void){swipe_vertical(true);assert(state==HOME&&swipe_position(rec_deck)==1);}
 static void wait_state(enum screen what) {
@@ -310,6 +315,7 @@ static void gui_tests(void) {
     swipe_vertical(false);assert(state==DEVICES&&page==0);tap(180,110);wait_state(READY);
     assert(!voice.pid && !strcmp(pcm_path,MIC));snap("ready.ppm");
     tap(180,254);assert(state==RECORDING && voice.pid);
+    swipe_left();assert(!done&&state==RECORDING);
     for(int i=0;i<1000 && clip.received<8000;i++) {usleep(2000);poll_session(monotonic_ms());}
     assert(clip.received==8000 && clip.maximum>6900);
     for(int i=0;i<BARS;i++) {
@@ -372,6 +378,7 @@ int main(void) {
     in.type=LV_INDEV_TYPE_POINTER;in.read_cb=simulate;
     lv_indev_t *input=lv_indev_drv_register(&in);assert(input);
     gui_tests();receiver_gui_tests();
+    show(HOME,"");draw();swipe_left();assert(done&&state==HOME);
     lv_indev_delete(input);lv_disp_remove(screen);lv_mem_free(d.draw_ctx);
     puts("Recorder: simulated touch, headset selection, pitch, replay, deletion, conversion and failure tests passed");
     return 0;

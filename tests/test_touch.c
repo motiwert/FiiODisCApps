@@ -8,24 +8,23 @@ bool audio_out_bluetooth_active(void){return false;}
 void audio_out_bt_level(unsigned v){}
 void radio_ui_open(lv_obj_t *p,const lv_font_t *f,bool bt){}
 #ifndef THEREMIN
-#ifdef PLASMA
 static music_status simulated_status=MUSIC_STOPPED;
 static unsigned played,stopped;
-static VisSnapshot simulated_pcm;
-
+static const char *played_path;
+static bool fail_play;
 music_status music_get_status(void){return simulated_status;}
 void music_stop(void){++stopped;simulated_status=MUSIC_STOPPED;}
+#ifdef PLASMA
+static VisSnapshot simulated_pcm;
 bool music_visual_snapshot(VisSnapshot *s){*s=simulated_pcm;return true;}
-#else
-music_status music_get_status(void){return MUSIC_STOPPED;}
-void music_stop(void){}
 #endif
 void set_pitch(int n){}
 #ifdef TRAINER
-int music_get_key(void){return 21;}
-void music_clear_key(void){}
+static int simulated_key=21;
+int music_get_key(void){return simulated_key;}
+void music_clear_key(void){simulated_key=KEY_UNKNOWN;}
 static int export_calls;
-int music_export(const char *p,int sh,int t){(void)p;assert(sh==2&&t==100);++export_calls;return 0;}
+int music_export(const char *p,int sh,int t){(void)p;assert(sh==2&&t==100);++export_calls;simulated_status=MUSIC_EXPORTED;return 0;}
 void music_cancel_export(void){}
 void music_export_progress(int *stage,unsigned *value){*stage=HQ_RENDER;*value=0;}
 int music_export_result(void){return HQ_OK;}
@@ -34,8 +33,10 @@ int hq_export_path(const char *source,int p,int t,char *dest,size_t n){(void)sou
 void set_speed(int n){}
 void music_set_attenuation(unsigned v){}
 int music_play(disc_hw_audio *a,const char *p){
-#ifdef PLASMA
-    ++played;simulated_status=MUSIC_PLAYING;
+    if(fail_play){simulated_status=MUSIC_STOPPED;return -1;}
+    ++played;played_path=p;simulated_status=MUSIC_PLAYING;
+#ifdef TRAINER
+    music_clear_key();
 #endif
     return 0;
 }
@@ -57,11 +58,16 @@ static void snap(const char *name){
 }
 static void input(lv_indev_drv_t *d,lv_indev_data_t *data){
     data->point=(lv_point_t){px,py};
+    if(lv_disp_get_rotation(d->disp)==LV_DISP_ROT_180)data->point=(lv_point_t){359-px,359-py};
     data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+    check_exit_swipe(d,data);
 }
 static void step(int down,int x,int y){
     px=x;py=y;pressed=down;
     for(int i=0;i<10;i++){lv_tick_inc(10);lv_timer_handler();}
+}
+static void swipe_left(void){
+    step(1,285,180);step(1,235,180);step(1,175,180);step(1,105,180);step(0,105,180);
 }
 #ifdef TRAINER
 static void swipe_trainer(bool up){
@@ -89,27 +95,38 @@ static void exercise(void){
     step(0,180,80);for(int i=0;i<8;++i)step(0,180,180);
     assert(swipe_position(settings_deck)==1&&!held);snap("theremin-audio.ppm");
     step(1,180,259);step(0,180,259);assert(lv_scr_act()==player&&!held);
-    puts("Theremin touch, route change, release and buttons passed");
+    atomic_store(&status,READY);
+    swipe_left();assert(!done&&!held); /* the playing pad is not an exit control */
+    step(1,180,50);step(0,180,50);assert(lv_scr_act()==settings_screen);
+    swipe_left();assert(done);
+    puts("Theremin touch, protected playing pad, settings exit and buttons passed");
 #else
     build_ui();
 #ifdef TRAINER
     assert(!strcmp(lv_label_get_text(key_label),"Key: Am  >  Am"));
     step(0,180,180);snap("trainer-playback.ppm");
     swipe_trainer(true);assert(swipe_position(trainer_deck)==1&&pitch==0);
-    step(1,289,113);step(0,289,113);
-    step(1,289,113);step(0,289,113);
+    step(1,289,125);step(0,289,125);
+    step(1,289,125);step(0,289,125);
     assert(pitch==2&&!strcmp(lv_label_get_text(key_label),"Key: Am  >  Bm"));
+    assert(!strcmp(lv_label_get_text(pitch_key_label),"Key: Am  >  Bm"));
+    lv_area_t key_area;lv_obj_get_coords(pitch_key_label,&key_area);
+    assert(key_area.y1>=0&&key_area.y2<360); /* visible on the pitch page */
+    simulated_key=0;refresh();assert(!strcmp(lv_label_get_text(pitch_key_label),"Key: C  >  D"));
+    simulated_key=21;refresh();
     snap("trainer-pitch.ppm");
-    step(1,180,113);step(0,180,113);
+    step(1,180,125);step(0,180,125);
     assert(pitch==0);
     swipe_trainer(true);assert(swipe_position(trainer_deck)==2);
-    snap("trainer-output.ppm");swipe_trainer(false);assert(swipe_position(trainer_deck)==1);
+    step(1,180,267);step(0,180,267);assert(auto_next);
+    snap("trainer-output.ppm");step(1,180,267);step(0,180,267);assert(!auto_next);swipe_trainer(false);assert(swipe_position(trainer_deck)==1);
     swipe_trainer(false);assert(swipe_position(trainer_deck)==0&&!done);
 #endif
 #ifdef PLASMA
     step(1,180,291);step(0,180,291);assert(!visible);
     step(1,180,180);step(1,213,175);assert(held && dragged && !visible);
     step(0,213,175);assert(!held && !visible);
+    swipe_left();assert(!held&&!done&&!visible);
     step(1,180,180);step(0,180,180);assert(visible);
 #endif
     static Entry items[16];
@@ -139,7 +156,9 @@ static void exercise(void){
     controls(true);step(0,180,180);snap("visual-controls.ppm");
     step(1,180,280);for(int i=1;i<=5;++i)step(1,180,280-40*i);
     step(0,180,80);for(int i=0;i<8;++i)step(0,180,180);
-    assert(swipe_position(visual_deck)==1&&visible&&!done);snap("visual-audio.ppm");
+    assert(swipe_position(visual_deck)==1&&visible&&!done);
+    step(1,180,252);step(0,180,252);assert(auto_next);
+    snap("visual-audio.ppm");step(1,180,252);step(0,180,252);assert(!auto_next);
     controls(true);step(0,180,180);
     for(unsigned m=1;m<VIS_MODE_COUNT;++m){
         step(1,180,168);step(0,180,168);assert(lv_scr_act()==mode_screen);
@@ -162,13 +181,57 @@ static void exercise(void){
 #endif
 #ifdef TRAINER
     swipe_trainer(true);assert(swipe_position(trainer_deck)==1);
-    step(1,289,113);step(0,289,113);step(1,289,113);step(0,289,113);
+    step(1,289,125);step(0,289,125);step(1,289,125);step(0,289,125);
     step(1,180,271);step(0,180,271);assert(lv_scr_act()==export_screen);
     assert(!strcmp(lv_label_get_text(export_name),"Tune+2x100%.mp3"));
     step(1,180,247);step(0,180,247);assert(export_calls==1);
     step(1,180,309);step(0,180,309);assert(lv_scr_act()==player);
 #endif
-    puts("Player touch, drag bounds and song selection passed");
+    assert(!auto_next);
+    items[13].path="/Music/Readme.txt";
+    index_now=12;start_track();
+    unsigned before=played;
+    simulated_status=MUSIC_FINISHED;
+    assert(!advance_on_finish()&&played==before&&index_now==12);
+    auto_next=true;
+    assert(!advance_on_finish()); /* not retroactive */
+    start_track();before=played;
+    simulated_status=MUSIC_FINISHED;
+    assert(advance_on_finish()&&index_now==14&&played==before+1&&played_path==items[14].path);
+    simulated_status=MUSIC_FINISHED;
+    assert(advance_on_finish()&&index_now==15&&played==before+2);
+    simulated_status=MUSIC_FINISHED;
+    assert(!advance_on_finish()&&!advance_on_finish()&&index_now==15&&played==before+2);
+    index_now=12;start_track();stop_track();simulated_status=MUSIC_FINISHED;
+    assert(!advance_on_finish()&&index_now==12);
+    start_track();simulated_status=MUSIC_OUTPUT_ERROR;
+    assert(!advance_on_finish()&&index_now==12);
+    start_track();simulated_status=MUSIC_FINISHED;fail_play=true;
+    assert(advance_on_finish()&&index_now==14&&!track_pending);
+    assert(!advance_on_finish());fail_play=false;
+#ifdef TRAINER
+    index_now=12;start_track();lv_scr_load(export_screen);
+    simulated_status=MUSIC_FINISHED;
+    assert(!advance_on_finish()&&index_now==12);
+    swipe_left();assert(!done);lv_scr_load(player);
+#else
+    controls(true);
+#endif
+    /* Exercise 180-degree rotation used by firmware: the mock input supplies
+       raw device coordinates, the recognizer and LVGL see logical left. */
+    lv_disp_set_rotation(lv_disp_get_default(),LV_DISP_ROT_180);
+    step(1,75,180);step(1,285,180);step(0,285,180);assert(!done); /* right */
+    step(1,285,240);step(1,175,160);step(0,105,100);assert(!done); /* diagonal */
+    /* A swipe over the entire Auto next button must not toggle it. */
+#ifdef TRAINER
+    swipe_go(trainer_deck,2);int exit_y=267;
+#else
+    swipe_go(visual_deck,1);int exit_y=252;
+#endif
+    bool was_auto=auto_next;
+    step(1,285,exit_y);step(1,235,exit_y);step(1,175,exit_y);step(0,105,exit_y);
+    assert(done&&auto_next==was_auto);
+    puts("Player touch, drag, auto-next and rotated left-exit passed");
 #endif
 }
 int main(void){

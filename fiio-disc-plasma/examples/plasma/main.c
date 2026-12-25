@@ -52,9 +52,12 @@ static bool open_touch(const char *path)
     return opened;
 }
 
+#include "exit_swipe.h"
+static void check_exit_swipe(lv_indev_drv_t *driver, const lv_indev_data_t *data);
 static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     data->continue_reading = evdev_read(driver, data);
+    check_exit_swipe(driver,data);
 }
 
 static uint32_t monotonic_ms(void)
@@ -89,7 +92,9 @@ static disc_hw_audio *dac;
 static lv_obj_t *track,*state,*play,*vol;
 static const char *error;
 static int bt_volume=4;
-enum { EXIT_APP, BT, PREV, NEXT, PLAY, QUIETER, LOUDER, MODE_PICK, MODE_PLASMA, MODE_SPECTROGRAM, MODE_SPECTRUM, MODE_SCOPE, MODE_BACK, HIDE, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+static bool auto_next,track_pending;
+static lv_obj_t *auto_label;
+enum { AUTO_NEXT, BT, PREV, NEXT, PLAY, QUIETER, LOUDER, MODE_PICK, MODE_PLASMA, MODE_SPECTROGRAM, MODE_SPECTRUM, MODE_SCOPE, MODE_BACK, HIDE, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
 static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
@@ -166,6 +171,8 @@ static void animate(music_status st){
 }
 
 static void refresh(void){
+    lv_label_set_text(auto_label,auto_next?"Auto next: ON":"Auto next: OFF");
+    lv_obj_set_style_bg_color(buttons[AUTO_NEXT],lv_color_hex(auto_next?0x14635d:0x233147),0);
     enable(PLAY,files.count>0);
     lv_obj_set_style_bg_color(buttons[OPEN],lv_color_hex(files.count?0x1e2b3e:0x65efca),0);
     lv_obj_set_style_text_color(lv_obj_get_child(buttons[OPEN],0),lv_color_hex(files.count?0x76f4d1:0x081721),0);
@@ -182,6 +189,37 @@ static void refresh(void){
     lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
     if(files.count && strcmp(lv_label_get_text(track),leaf(files.entries[index_now].path)))
         lv_label_set_text(track,leaf(files.entries[index_now].path));
+}
+
+static void stop_track(void){track_pending=false;music_stop();}
+static void start_track(void){
+    track_pending=false;error=NULL;
+    if(!files.count||index_now>=files.count)return;
+    if(audio_out_bluetooth_active()){
+        if(music_play(NULL,files.entries[index_now].path))error="BT start failed";
+        else track_pending=true;
+    }else if(!dac&&disc_hw_audio_open(&dac,44100)!=0){
+        dac=NULL;error="DAC unavailable";
+    }else if(music_play(dac,files.entries[index_now].path))error="Start failed";
+    else track_pending=true;
+}
+// A completion latch is armed only by a successful playback request. Even
+// a track that finishes between two UI ticks is handled once; Stop, errors
+// and exports never trigger the next track.
+static bool advance_on_finish(void){
+    if(!track_pending)return false;
+    music_status st=music_get_status();
+    if(st==MUSIC_OPENING||st==MUSIC_PLAYING)return false;
+    track_pending=false;
+    if(st!=MUSIC_FINISHED||!auto_next)return false;
+    for(size_t i=index_now+1;i<files.count;++i){
+        if(files.entries[i].folder||!common_audio(files.entries[i].path))continue;
+        index_now=i;
+        start_track();
+        refresh();
+        return true;
+    }
+    return false;
 }
 
 static void show_page(void){
@@ -244,7 +282,7 @@ static bool choose(int id){
         Entry e=browse.entries[n];
         if(e.folder) navigate(e.path,all);
         else{
-            music_stop();
+            stop_track();
             release(&files);
             files=browse;
             browse=(Listing){0};
@@ -281,29 +319,22 @@ static void clicked(lv_event_t *ev){
         lv_label_set_text(mode_title,mode_name[visual_mode]);
         lv_scr_load(player);controls(false);refresh();animate(music_get_status());return;
     case BT:
-        music_stop();
+        stop_track();
         error=NULL;
         radio_ui_open(player,&names20,true);
         break;
-    case EXIT_APP: done=1; break;
+    case AUTO_NEXT: auto_next=!auto_next;break;
     case PREV: case NEXT:
         if(!files.count) break;
-        music_stop();
+        stop_track();
         error=NULL;
         if(id==NEXT) index_now=index_now+1==files.count?files.first:index_now+1;
         else index_now=index_now==files.first?files.count-1:index_now-1;
         break;
     case PLAY:
-        if(!files.count) break;
-        error=NULL;
-        if(music_get_status()==MUSIC_PLAYING || music_get_status()==MUSIC_OPENING)
-            music_stop();
-        else if(audio_out_bluetooth_active()){
-            if(music_play(NULL,files.entries[index_now].path)) error="BT start failed";
-        }else if(!dac && disc_hw_audio_open(&dac,44100)!=0){
-            dac=NULL;
-            error="DAC unavailable";
-        }else if(music_play(dac,files.entries[index_now].path)) error="Start failed";
+        if(!files.count)break;
+        if(music_get_status()==MUSIC_PLAYING||music_get_status()==MUSIC_OPENING)stop_track();
+        else start_track();
         break;
     case QUIETER: case LOUDER:
         if(music_get_status()==MUSIC_OPENING) break;
@@ -394,16 +425,16 @@ static void build_ui(void){
     play=item("Play",0,54,132,60,PLAY);
     item(LV_SYMBOL_NEXT,105,54,66,60,NEXT);
     item("Show visual",0,106,174,48,HIDE);
-    swipe_hint(panel_parent,"Swipe up: audio",0xa4b5ca);
+    swipe_hint(panel_parent,"Up: audio / Left: exit",0xa4b5ca);
     panel_parent=swipe_panel(visual_deck,1);
     item("Audio output",0,-128,0,20,-1);
     item("Bluetooth",0,-67,222,58,BT);
     item(LV_SYMBOL_MINUS,-105,2,66,62,QUIETER);
     vol=item("",0,2,0,20,-1);
     item(LV_SYMBOL_PLUS,105,2,66,62,LOUDER);
-    item("Exit",0,72,190,55,EXIT_APP);
+    auto_label=item("Auto next: OFF",0,72,224,55,AUTO_NEXT);
     state=item("",0,113,0,14,-1);
-    swipe_hint(panel_parent,"Swipe down: playback",0xa4b5ca);
+    swipe_hint(panel_parent,"Down: play / Left: exit",0xa4b5ca);
     panel_parent=NULL;
     swipe_go(visual_deck,0);
     picker=lv_obj_create(NULL);
@@ -446,6 +477,10 @@ static void build_ui(void){
     refresh();
 }
 
+static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
+    static ExitSwipe g;
+    if(exit_swipe_feed(&g,driver,data,player&&((lv_scr_act()==player&&visible)||lv_scr_act()==picker||lv_scr_act()==mode_screen)))done=1;
+}
 int main(void){
     signal(SIGTERM,quit);
     signal(SIGINT,quit);
@@ -515,18 +550,19 @@ int main(void){
         unsigned current=audio_out_route_version();
         if(current!=route){
             route=current;
-            music_stop();
+            stop_track();
             refresh();
         }
+        advance_on_finish();
         music_status st=music_get_status();
-        if(last!=st){last=st;controls(true);refresh();}
+        if(last!=st){last=st;if(st!=MUSIC_OPENING&&st!=MUSIC_PLAYING)controls(true);refresh();}
         animate(st);
         lv_timer_handler();
         usleep(5000);
     }
     result=0;
 cleanup:
-    music_stop();
+    stop_track();
     radio_ui_close();
     if(dac) disc_hw_audio_close(dac);
     release(&files); release(&browse);

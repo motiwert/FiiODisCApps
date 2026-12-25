@@ -11,12 +11,11 @@ No internet connection or changes to stock firmware are required. The optional l
 
 Extract the ZIP to the TF card root, merge the `apps` directory and open
 `apps/toolbox/app.json` in the DISC file browser. Confirm installation.
-Start with wired headphones off your ears and low volume. Use the Back button
-or the DISC's long-press exit. The stock player is not modified.
+Start with wired headphones off your ears and low volume. Swipe left on the Toolbox controls to exit, or use the DISC's long-press exit. The stock player is not modified.
 
 ## Swipe navigation
 
-Swipe up on the home screen for Circle of fifths, BT tuner, Bluetooth, and Exit. Within a tool, swipe up/down between its control pages. Metronome separates tempo/start from rhythm and volume; Tuning whistle separates instrument/sound, direct note selection, octave and reference options; Scales and Chords separate selectors, diagrams and options; BT tuner has a second calibration page. Back returns to the tool menu.
+Swipe up on the home screen for Circle of fifths, BT tuner and Bluetooth. Within a tool, swipe up/down between its control pages. Metronome separates tempo/start from rhythm and volume; Tuning whistle separates instrument/sound, direct note selection, octave and reference options; Scales and Chords separate selectors, diagrams and options; BT tuner has a second calibration page. Back returns to the tool menu.
 
 ## Tools
 

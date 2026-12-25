@@ -52,9 +52,12 @@ static bool open_touch(const char *path)
     return opened;
 }
 
+#include "exit_swipe.h"
+static void check_exit_swipe(lv_indev_drv_t *driver, const lv_indev_data_t *data);
 static void read_touch(lv_indev_drv_t *driver, lv_indev_data_t *data)
 {
     data->continue_reading = evdev_read(driver, data);
+    check_exit_swipe(driver,data);
 }
 
 static uint32_t monotonic_ms(void)
@@ -427,14 +430,14 @@ static void build_ui(void){
     tune_note=tune_hz=tune_cents=tune_pointer=tune_status=NULL;audio_label=NULL;
     char s[128];
     if(page==HOME){
-        new_panel("Musician's Toolbox",false,"Swipe up: more tools");
+        new_panel("Musician's Toolbox",false,"Up: tools / Left: exit");
         const char *names[]={"Metronome","Tuning whistle","Scales","Chord dictionary"};
         for(int i=0;i<4;++i)button_at(names[i],0,-82+i*59,i==3?236:250,52,HOME_BASE+i+1,panel,20);
         new_panel("More tools",false,"Swipe down: tools");
         button_at("Circle of fifths",0,-82,250,54,HOME_BASE+FIFTHS,panel,20);
         button_at("BT tuner",0,-21,250,54,HOME_BASE+TUNER,mint,20);
         button_at(audio_out_bluetooth_active()?"BT connected":"Bluetooth",0,40,250,54,BT_OUTPUT,panel,20);
-        button_at("Exit",0,101,154,52,EXIT_APP,panel,20);
+        label_at(screen,"Swipe left to exit",0,101,20,muted);
     }else if(page==TUNER){
         build_tuner();
     }else if(page==METRONOME){
@@ -540,6 +543,10 @@ static void build_ui(void){
     }
     if(previous>=panel_number)previous=panel_number-1;
     swipe_go(deck,previous);rebuild=false;
+}
+static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
+    static ExitSwipe g;
+    if(exit_swipe_feed(&g,driver,data,toolbox_screen&&lv_scr_act()==toolbox_screen))done=1;
 }
 int main(void){
     signal(SIGTERM,quit);
