@@ -42,7 +42,7 @@ Start near the bottom of the pad. Slide right to raise pitch and up to increase 
 
 To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Swipe to **Pitch & tempo**, then tap **Save MP3** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
 
-- Adjust pitch from −6 to +6 semitones and speed from 50% to 150% in 5% steps.
+- Adjust pitch from −12 to +12 semitones (one octave each way) and speed from 25% to 400% (0.25×–4×) in 5% steps.
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
 - Large changes can introduce audible artifacts, especially on vocals and percussion.
 - Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key on both the playback and pitch pages, updating as you change pitch. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.

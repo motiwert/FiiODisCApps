@@ -97,5 +97,5 @@ g++ -std=c++11 "${common[@]}" "$dir/test_export.cpp" "$work/export-path.o" "$wor
 mkdir -p "$work/export"
 (cd "$work/export" && LD_LIBRARY_PATH="$work${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ../hq-export)
 if command -v ffmpeg >/dev/null; then
-    python3 scripts/test-export.py "$work/export/kuku+2x75%.mp3"
+    python3 scripts/test-export.py "$work/export/kuku+2x75%.mp3" "$work/export"/kuku{+12,-12}x{25,400}%.mp3
 fi

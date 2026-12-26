@@ -6,7 +6,7 @@ Tap Open to browse the card. Tap a folder to enter it, Up for its parent or Back
 
 Hold either pitch or speed adjustment to repeat. Tap the green Pitch or purple Speed value to reset that setting. The browser highlights the current track and returns to its page when reopening its folder.
 
-Speed ranges from 50% to 150% in steps of 5%. Tap the Speed value to reset to 100%. Tap the Pitch value to reset to zero. Both controls work during playback. Try +2 and 75% to practice an A minor song in B minor at three-quarter speed. Extreme settings may produce audible artifacts.
+Pitch ranges from −12 to +12 semitones, and speed from 25% to 400% (0.25×–4×) in steps of 5%. Tap the Speed value to reset to 100%. Tap the Pitch value to reset to zero. Both controls work during playback. Try +2 and 75% to practice an A minor song in B minor at three-quarter speed. Extreme settings may produce audible artifacts.
 
 This standalone player supports the DISC DAC and Bluetooth transmit. It cannot modify the stock player's stream. It estimates the original key using decoded PCM before pitch/tempo changes, and shows the transposed key. Save exports to a new MP3 beside the source, using the selected pitch and speed. See the [usage guide](../../README.md#save-a-high-quality-mp3). Playback depends on the firmware decoder and DAC. Only mono or stereo sources are accepted. Show all also lists non-audio files, so choose audio files only. The browser can be tested with `gcc test_browser.c -o build/browser-test && build/browser-test` after building the app. Hebrew filenames and folder names use embedded Noto Sans Hebrew with LVGL bidirectional text. Other scripts and vowel mark placement may be limited. Run `bash check-hebrew.sh` from examples/trainer to test the fonts and text order. Large shifts or complex material may sound rough, especially on percussion. Device performance and firmware compatibility are unverified.
 
@@ -21,7 +21,7 @@ From examples/trainer run the host DSP test with
     gcc -O2 -ffunction-sections -Wl,--gc-sections -I../../include -I../../third_party/fiio_decoder/include test.c -lm -o build/test
     ./build/test
 
-The test substitutes a frequency counter for hardware output. It checks all 273 pitch and speed combinations, stereo equality, frame count and exact bypass at zero pitch and 100% speed.
+The test substitutes a frequency counter for hardware output. It checks 556 pitch and speed combinations covering every 5% speed step, the octave limits and all pitches at representative speeds, stereo equality, frame count and exact bypass at zero pitch and 100% speed.
 
 See [Bluetooth setup](Bluetooth.md) for wireless playback.
 

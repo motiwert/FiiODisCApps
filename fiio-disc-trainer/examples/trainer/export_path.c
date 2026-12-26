@@ -1,9 +1,10 @@
 #include "export_hq.h"
+#include "trainer_limits.h"
 #include <string.h>
 #include <stdio.h>
 #include <limits.h>
 int hq_export_path(const char *source,int pitch,int tempo,char *dest,size_t capacity){
-    if(!source||!dest||!capacity||pitch<-6||pitch>6||tempo<50||tempo>150)return HQ_INVALID;
+    if(!source||!dest||!capacity||pitch<TRAINER_PITCH_MIN||pitch>TRAINER_PITCH_MAX||tempo<TRAINER_SPEED_MIN||tempo>TRAINER_SPEED_MAX)return HQ_INVALID;
     const char *base=strrchr(source,'/');
     base=base?base+1:source;
     if(!*base)return HQ_INVALID;

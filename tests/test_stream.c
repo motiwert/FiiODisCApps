@@ -23,7 +23,7 @@ static int decode(int handle,char *buf,int capacity){
 #ifdef TRAINER
     if(change_controls){
         set_pitch(reads%2 ? -100 : 100);
-        set_speed(reads%2 ? 200 : 0);
+        set_speed(reads%2 ? 1000 : 0);
     }
 #endif
     return n*8;
@@ -78,7 +78,7 @@ int main(void){
 #ifdef TRAINER
     change_controls=true;
     assert(play(50000,DECODE_EOF)==MUSIC_FINISHED && drains==1);
-    assert(atomic_load(&semitones)==6 && atomic_load(&tempo)==50);
+    assert(atomic_load(&semitones)==TRAINER_PITCH_MAX && atomic_load(&tempo)==TRAINER_SPEED_MIN);
     change_controls=false;set_pitch(0);set_speed(100);
 #endif
     assert(play(257,DECODE_EOF)==MUSIC_FINISHED && received==0);

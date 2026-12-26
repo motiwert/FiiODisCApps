@@ -15,10 +15,10 @@ Bluetooth routing was tested with simulated audio devices. Pairing and playback 
 ## Practice
 
 1. Tap **Open track** and select an audio file. The browser supports Hebrew filenames. **Show all** reveals other extensions. Playback depends on the firmware decoder.
-2. Swipe up to **Pitch & tempo**. Adjust **Pitch** by up to six semitones in either direction. For A minor to B minor use **+2**.
-3. Set **Speed** between 50% and 150% in 5% increments. Try **75%** to practice a difficult passage.
+2. Swipe up to **Pitch & tempo**. Adjust **Pitch** by up to twelve semitones (one octave) in either direction. For A minor to B minor use **+2**.
+3. Set **Speed** between 25% and 400% (0.25×–4×) in 5% increments. Try **75%** to practice a difficult passage.
 4. Hold a plus or minus button to repeat. Tap the value to reset that row.
-5. The original and transposed key are shown on the pitch page itself, as well as on playback. For example, `Am > Bm` at +2. The estimate updates during playback and the transposition updates immediately.
+5. The original and transposed key are shown on the pitch page itself, as well as on playback. For example, `Am > Bm` at +2. The estimate updates during playback and the transposition updates immediately. At ±12 semitones the key name remains the same because the pitch moves by one full octave. Very large pitch or speed changes can introduce audible artifacts, particularly in real-time playback.
 
 
 Swipe up again from Pitch & tempo to adjust volume, connect Bluetooth or toggle **Auto next**. Auto next starts off for each session. Turn it on to play consecutive recognized audio files in the current folder; it stops at the end, on manual Stop or on a playback error. Pitch and speed remain selected as the next track starts. The new key is estimated separately. Automatic advance is suspended during export confirmation or export.

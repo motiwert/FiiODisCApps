@@ -28,6 +28,6 @@ mkdir "$work/output"
 # Do not add the app directory to LD_LIBRARY_PATH: exercise the actual RUNPATH.
 (cd "$work/output" && env -u LD_LIBRARY_PATH "$qemu" -L "$root" "$app/hq-test")
 if command -v ffmpeg >/dev/null; then
-    python3 scripts/test-export.py "$work/output/kuku+2x75%.mp3"
+    python3 scripts/test-export.py "$work/output/kuku+2x75%.mp3" "$work/output"/kuku{+12,-12}x{25,400}%.mp3
 fi
 echo "Firmware-loader export regression passed: $work"

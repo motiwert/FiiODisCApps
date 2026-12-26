@@ -1,4 +1,5 @@
 #include "export_hq.h"
+#include "trainer_limits.h"
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -34,6 +35,15 @@ int main(){
     assert(!std::strcmp(name,"Music/kuku+2x75%.mp3"));
     assert(hq_export_path("Music/.hidden",-2,125,name,sizeof name)==HQ_OK&&!std::strcmp(name,"Music/.hidden-2x125%.mp3"));
     assert(hq_export_path("Music/a.mp3",2,75,name,4)==HQ_INVALID);
+    for(int pitch:{-12,12})for(int tempo:{25,400}){
+        assert(hq_export_path("Music/kuku.mp3",pitch,tempo,name,sizeof name)==HQ_OK);
+        char expected[256];std::snprintf(expected,sizeof expected,"Music/kuku%+dx%d%%.mp3",pitch,tempo);
+        assert(!std::strcmp(name,expected));
+    }
+    assert(hq_export_path("Music/kuku.mp3",-13,100,name,sizeof name)==HQ_INVALID);
+    assert(hq_export_path("Music/kuku.mp3",13,100,name,sizeof name)==HQ_INVALID);
+    assert(hq_export_path("Music/kuku.mp3",0,24,name,sizeof name)==HQ_INVALID);
+    assert(hq_export_path("Music/kuku.mp3",0,401,name,sizeof name)==HQ_INVALID);
     FILE *source=fopen("kuku.mp3","wb");assert(source);fputs("original",source);fclose(source);
     Input in;assert(hq_export_mp3("kuku.mp3",44100,2,75,read_tone,cancel,progress,&in)==HQ_OK);
     assert(access("kuku+2x75%.mp3",F_OK)==0);no_temp();
@@ -45,5 +55,11 @@ int main(){
     no_temp();
     source=fopen("kuku.mp3","rb");char content[16]={0};assert(fread(content,1,sizeof content,source)==8);fclose(source);assert(!strcmp(content,"original"));
     Input short_input;short_input.total=111;assert(hq_export_mp3("kuku.mp3",44100,-1,100,read_tone,cancel,progress,&short_input)==HQ_OK);no_temp();
+    for(int pitch:{-12,12})for(int tempo:{25,400}){
+        Input extreme;
+        assert(hq_export_mp3("kuku.mp3",44100,pitch,tempo,read_tone,cancel,progress,&extreme)==HQ_OK);
+        assert(hq_export_path("kuku.mp3",pitch,tempo,name,sizeof name)==HQ_OK);
+        assert(access(name,F_OK)==0);no_temp();
+    }
     puts("HQ MP3: naming, real encoding, duration inputs, no overwrite, cancel, decoder failure and short input passed");
 }

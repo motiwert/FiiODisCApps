@@ -117,6 +117,22 @@ static void exercise(void){
     snap("trainer-pitch.ppm");
     step(1,180,125);step(0,180,125);
     assert(pitch==0);
+    for(int i=0;i<13;i++){step(1,289,125);step(0,289,125);}
+    assert(pitch==12&&lv_obj_has_state(buttons[UP],LV_STATE_DISABLED));
+    assert(!strcmp(lv_label_get_text(pitch_key_label),"Key: Am  >  Am"));
+    for(int i=0;i<25;i++){step(1,71,125);step(0,71,125);}
+    assert(pitch==-12&&lv_obj_has_state(buttons[DOWN],LV_STATE_DISABLED));
+    assert(!strcmp(lv_label_get_text(pitch_key_label),"Key: Am  >  Am"));
+    for(int i=0;i<61;i++){step(1,289,198);step(0,289,198);}
+    assert(speed==400&&lv_obj_has_state(buttons[FAST],LV_STATE_DISABLED));
+    assert(!strcmp(lv_label_get_text(tempo_label),"400%"));
+    snap("trainer-extreme.ppm");
+    for(int i=0;i<76;i++){step(1,71,198);step(0,71,198);}
+    assert(speed==25&&lv_obj_has_state(buttons[SLOW],LV_STATE_DISABLED));
+    assert(!strcmp(lv_label_get_text(tempo_label),"25%"));
+    step(1,180,125);step(0,180,125);
+    step(1,180,198);step(0,180,198);
+    assert(pitch==0&&speed==100);
     swipe_trainer(true);assert(swipe_position(trainer_deck)==2);
     step(1,180,267);step(0,180,267);assert(auto_next);
     snap("trainer-output.ppm");step(1,180,267);step(0,180,267);assert(!auto_next);swipe_trainer(false);assert(swipe_position(trainer_deck)==1);

@@ -1,0 +1,12 @@
+#ifndef TRAINER_LIMITS_H
+#define TRAINER_LIMITS_H
+
+enum {
+    TRAINER_PITCH_MIN = -12,
+    TRAINER_PITCH_MAX = 12,
+    TRAINER_SPEED_MIN = 25,
+    TRAINER_SPEED_MAX = 400,
+    TRAINER_SPEED_STEP = 5
+};
+
+#endif

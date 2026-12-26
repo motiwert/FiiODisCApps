@@ -46,7 +46,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 
 | Area | What the host tests check |
 | --- | --- |
-| Trainer | 273 pitch and tempo combinations, duration, stereo passthrough, control changes and restoring normal playback |
+| Trainer | 556 pitch and tempo combinations across ±12 semitones and 25–400% speed, duration, stereo passthrough, control changes and restoring normal playback |
 | Visualizations (plasma) | Stereo bass/treble peaks, touch attraction, decay, animation rollover, hiding controls, four-mode switching without playback restart, FFT frequency and amplitude at six sample rates, spectrogram history, stereo scope and silence |
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
 | Both players | Short tracks, invalid decoder results, output errors, stopping at end of track, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
@@ -55,7 +55,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Recorder | Simulated Bluetooth discovery and pairing, HFP and HSP microphone filtering, touch controls, fragmented samples, WAV rate and pitch, headset replay and reconnection, confirmed deletion, older memo conversion, storage failures, disconnects and timeouts; A2DP source selection, native stereo 16/24/32-bit WAV and receiver preview |
 | Toolbox | All 732 keyboard chord/inversion combinations, complete guitar shape pitch classes, exact reverse chord lookup, reference frequency, metronome sample clock, BT/wired routing, screen navigation and touch input |
 | Toolbox BT tuner | 336 pitch/harmonic cases across 8/16 kHz, cents calibration, silence and noise, fragmented PCM, connected-headset reuse without discovery, HFP/HSP filtering, listen/pause/resume, disconnect/timeouts and UI |
-| Trainer MP3 export | Output naming, duration, pitch and stereo, 320 kbps encoding, unsupported rates, cancellation, error handling and no overwrite |
+| Trainer MP3 export | Output naming, duration, pitch and stereo at standard settings and all four octave/speed extremes, 320 kbps encoding, unsupported rates, cancellation, error handling and no overwrite |
 | Trainer key detection | All 24 isolated major/minor reference triads, silence and key transposition |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
@@ -82,7 +82,7 @@ With the same SDK, V2.73 rootfs and MIPS emulator, run `./scripts/test-mips-visu
 Use a backed-up card and start at low volume. These checks require physical hardware.
 
 1. Launch and exit each app. Scroll past the last track, then tap a Hebrew filename and check that the highlighted track plays.
-2. Swipe between control pages on all six apps; ensure swiping over a button does not activate it and state persists between pages. Swipe left from each app’s controls to exit; verify playing-pad/Plasma gestures and protected recording/export/edits do not exit. Enable Auto next in Trainer and Visualizations and let a short track finish; verify the next audio file starts, and that the last file and manual Stop do not advance. Test Trainer at +2 semitones and 75%, reset both values and stop near the end of the track. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
+2. Swipe between control pages on all six apps; ensure swiping over a button does not activate it and state persists between pages. Swipe left from each app’s controls to exit; verify playing-pad/Plasma gestures and protected recording/export/edits do not exit. Enable Auto next in Trainer and Visualizations and let a short track finish; verify the next audio file starts, and that the last file and manual Stop do not advance. Test Trainer at +2 semitones and 75%, then at ±12 semitones and 25%/400% speed; reset both values and stop near the end of the track. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
 3. Pair a receiver, restart each audio app and check its saved volume. Turn the receiver off during playback. Check that the app remains responsive and that you can reconnect.
 4. In Theremin, slide on both axes, lift your finger and check for silence. Test wired and wireless output separately.
 5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.

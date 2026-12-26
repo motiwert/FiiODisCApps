@@ -3,6 +3,7 @@
 #include "music.h"
 #include "audio_out.h"
 #include "export_hq.h"
+#include "trainer_limits.h"
 
 #include <dlfcn.h>
 #include <errno.h>
@@ -111,9 +112,9 @@ void music_clear_key(void){atomic_store(&detected_key, KEY_UNKNOWN);}
 static atomic_int semitones;
 static atomic_int tempo=100;
 void set_speed(int percent){
-    atomic_store(&tempo,percent<50?50:percent>150?150:percent);
+    atomic_store(&tempo,percent<TRAINER_SPEED_MIN?TRAINER_SPEED_MIN:percent>TRAINER_SPEED_MAX?TRAINER_SPEED_MAX:percent);
 }
-void set_pitch(int n){atomic_store(&semitones,n<-6?-6:n>6?6:n);}
+void set_pitch(int n){atomic_store(&semitones,n<TRAINER_PITCH_MIN?TRAINER_PITCH_MIN:n>TRAINER_PITCH_MAX?TRAINER_PITCH_MAX:n);}
 static Shifter dsp;
 static int feed(audio_out *out,int32_t *src,int count)
 {

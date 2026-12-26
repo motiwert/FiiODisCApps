@@ -1,4 +1,5 @@
 #include "music.h"
+#include "trainer_limits.h"
 #include "export_hq.h"
 #include "key_detect.h"
 #include "radio_ui.h"
@@ -114,8 +115,8 @@ static void refresh(void){
     enable(SAVE,files.count>0&&(pitch||speed!=100));
     lv_obj_set_style_bg_color(buttons[OPEN],lv_color_hex(files.count?0x1e2b3e:0x65efca),0);
     lv_obj_set_style_text_color(lv_obj_get_child(buttons[OPEN],0),lv_color_hex(files.count?0x76f4d1:0x081721),0);
-    enable(DOWN,pitch>-6); enable(UP,pitch<6);
-    enable(SLOW,speed>50); enable(FAST,speed<150);
+    enable(DOWN,pitch>TRAINER_PITCH_MIN); enable(UP,pitch<TRAINER_PITCH_MAX);
+    enable(SLOW,speed>TRAINER_SPEED_MIN); enable(FAST,speed<TRAINER_SPEED_MAX);
     bool wireless=audio_out_bluetooth_active();
     int level=wireless?bt_volume:volume;
     lv_obj_set_style_bg_color(buttons[BT],lv_color_hex(wireless?0x126bc9:0x233147),0);
@@ -319,14 +320,14 @@ static void clicked(lv_event_t *ev){
         break;
     case DOWN: case RESET: case UP:
         if(id==RESET) pitch=0;
-        if(id==DOWN && pitch>-6) pitch--;
-        if(id==UP && pitch<6) pitch++;
+        if(id==DOWN && pitch>TRAINER_PITCH_MIN) pitch--;
+        if(id==UP && pitch<TRAINER_PITCH_MAX) pitch++;
         set_pitch(pitch);
         break;
     case SLOW: case NORMAL: case FAST:
         if(id==NORMAL) speed=100;
-        if(id==SLOW && speed>50) speed-=5;
-        if(id==FAST && speed<150) speed+=5;
+        if(id==SLOW && speed>TRAINER_SPEED_MIN) speed-=TRAINER_SPEED_STEP;
+        if(id==FAST && speed<TRAINER_SPEED_MAX) speed+=TRAINER_SPEED_STEP;
         set_speed(speed);
         break;
     case PLAY:

@@ -3,9 +3,13 @@
 #include <limits.h>
 #include <math.h>
 #include <string.h>
+#include "trainer_limits.h"
 
 // Stereo WSOLA with a shared alignment and a polyphase resampler.
-enum { H=1024, M=512, N=4096, TAPS=24, PHASES=128, OVERLAP=512 };
+/* Keep the search lookbehind even after a maximum-speed input hop.
+ * At +12 semitones the longest grain reads roughly 2*(H+OVERLAP)
+ * source frames, in addition to its search offset and FIR margin. */
+enum { H=1024, M=512, N=H*TRAINER_SPEED_MAX/100+2*M, TAPS=24, PHASES=128, OVERLAP=512 };
 typedef struct {
     int32_t in[N][2],tail[OVERLAP][2],out[H*2];
     int used,previous,fraction,started,cached;
