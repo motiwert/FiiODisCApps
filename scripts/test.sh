@@ -4,6 +4,9 @@ cd "$(dirname "$0")/.."
 sdk=$(realpath "${SDK_ROOT:-../disc-sdk}")
 lv="$sdk/third_party/lvgl"
 mkdir -p dist
+for app in plasma toolbox theremin recorder; do
+    cmp fiio-disc-trainer/examples/trainer/bt_prefs.h "fiio-disc-$app/examples/$app/bt_prefs.h"
+done
 work=$(mktemp -d "$PWD/dist/test.XXXXXXXX")
 common=(-O2 -ffunction-sections -fdata-sections -Wl,--gc-sections -pthread -D_FILE_OFFSET_BITS=64 -I"$sdk/include" -I"$sdk/third_party/tinyalsa/include/tinyalsa" -I"$sdk/third_party/fiio_decoder/include" -I"$lv/include" -I"$lv/include/lvgl/src" -DLV_CONF_INCLUDE_SIMPLE)
 sdk_flags=("${common[@]}")

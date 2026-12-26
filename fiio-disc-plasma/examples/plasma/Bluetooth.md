@@ -12,8 +12,8 @@ This uses the SDK wooden_fish Bluetooth helper with BlueZ and BlueALSA in SBC A2
 
 Based on the SDK at https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application/tree/6289c1dde513f51773eb4c9e9f6382515e772755 . Firmware compatibility and actual headphone playback require testing on device. No firmware modification is required.
 
-## Reconnect on launch
+## Reconnect when opening Bluetooth
 
-This version saves the last connected device address and app Bluetooth volume in .last-bt next to the executable on your writable card. Each app has its own setting. Connect once in this version, then exit normally while still connected. Keep the file when updating. The next launch opens Bluetooth and attempts to reconnect if the firmware still reports that device as paired. Tap Back after connection. Otherwise, wait for scanning and select the device. The firmware manages pairing keys. Bluetooth off or an explicit disconnect clears this app's saved device. Removing .last-bt with the app closed also resets it. Check the headphone volume before playing.
+The last successful headset/speaker connection and playback volume are shared across Trainer, Visualizations, Toolbox, Theremin and Recorder's headset mode in `apps/.last-bt` on the TF card. Older per-app preferences are imported from the newest valid record if the shared file is missing. No Bluetooth service starts when an app opens. Tap **Bluetooth** (or **Headset mic** in Recorder) to try reconnecting to the saved paired device. Tap **Cancel** during reconnection, or wait for failure, to search for devices and select one as usual. Successful selection updates the shared preference. Turning Bluetooth off or explicitly disconnecting in a playback app clears the shared choice; cancellation or failed reconnection keeps it. Recorder's stereo receiver remains separate. Pairing keys are managed by the firmware.
 
 Drag up and down in the audio browser for continuous scrolling or tap arrows to move four items. The counter shows the visible item range.

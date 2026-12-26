@@ -1,5 +1,9 @@
 #include "radio_ui.h"
 #include "audio_out.h"
+#include "bt_prefs.h"
+#ifndef BT_CARD_ROOT
+#define BT_CARD_ROOT "/tmp/sdcard"
+#endif
 
 #include <ctype.h>
 #include <errno.h>
@@ -32,7 +36,7 @@ static lv_obj_t *title;
 static lv_obj_t *toggle;
 static lv_obj_t *refresh;
 static lv_obj_t *list;
-static lv_obj_t *spinner;
+static lv_obj_t *spinner,*cancel_reconnect;
 static lv_obj_t *status;
 static lv_obj_t *password_screen;
 static lv_obj_t *password_title;
@@ -50,6 +54,7 @@ static bool busy;
 static bool stopping;
 static bool timed_out;
 static bool reopen_pending;
+static bool reconnecting,skip_resume_once,forget_on_disconnect;
 static pid_t child_pid;
 static int channel = -1;
 static uint32_t operation_at;
@@ -96,6 +101,13 @@ static const lv_btnmatrix_ctrl_t password_symbol_widths[] = {
 
 static void scan(void);
 static void enable_radio(void);
+static void set_reconnecting(bool active){
+    reconnecting=active;
+    if(cancel_reconnect){
+        if(active)lv_obj_clear_flag(cancel_reconnect,LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(cancel_reconnect,LV_OBJ_FLAG_HIDDEN);
+    }
+}
 
 static uint32_t now_ms(void)
 {
@@ -210,8 +222,10 @@ static void entry_clicked(lv_event_t *event)
     if (busy || !child_pid)
         return;
     if (strcmp(connected, entry->address) == 0) {
-        if (send_command("disconnect", entry, NULL))
+        if (send_command("disconnect", entry, NULL)){
+            forget_on_disconnect=true;
             lv_label_set_text(status, "Disconnecting...");
+        }
     } else if (bluetooth_mode || strcmp(entry->security, "Open") == 0) {
         if (send_command("connect", entry, NULL)) {
             bool paired = bluetooth_mode && entry->security &&
@@ -241,45 +255,22 @@ static bool valid_address(const char *address)
     return true;
 }
 
-// Only a successful LINK enables reconnect. A deliberate disconnect disables it.
-static char prefs[PATH_MAX],last_device[18];
+// Save only successful connections and explicit disconnects, not failures.
+static char last_device[18];
 static int *saved_level;
 static void remember(const char *address){
-    if(!*prefs)return;
-    if(!address || !*address){last_device[0]=0;unlink(prefs);return;}
+    if(!saved_level)return;
+    if(!address||!*address){
+        last_device[0]=0;bt_pref_save(BT_CARD_ROOT,NULL,0);return;
+    }
     if(!valid_address(address))return;
-    if(address!=last_device) strcpy(last_device,address);
-    char tmp[PATH_MAX+16];
-    snprintf(tmp,sizeof tmp,"%s.XXXXXX",prefs);
-    int fd=mkstemp(tmp);
-    if(fd<0)return;
-    int n=dprintf(fd,"%s %d\n",last_device,*saved_level);
-    int ok=n>0 && fsync(fd)==0;
-    if(close(fd)||!ok||rename(tmp,prefs))unlink(tmp);
+    if(address!=last_device)strcpy(last_device,address);
+    bt_pref_save(BT_CARD_ROOT,last_device,*saved_level);
 }
 bool radio_restore(int *level){
     saved_level=level;
-    char path[PATH_MAX];
-    ssize_t n=readlink("/proc/self/exe",path,sizeof path-1);
-    if(n<1)return false;
-    path[n]=0;
-    char *slash=strrchr(path,'/');
-    if(!slash)return false;
-    *slash=0;
-    if(strlen(path)+sizeof "/.last-bt">sizeof prefs)return false;
-    strcpy(prefs,path);strcat(prefs,"/.last-bt");
-    int fd=open(prefs,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
-    if(fd<0)return false;
-    char buf[24];
-    n=read(fd,buf,sizeof buf-1);close(fd);
-    // Accept exactly the saved address and a single volume in [0,10].
-    if(n>0 && buf[n-1]=='\n')n--;
-    if((n!=19 && n!=20) || buf[17]!=' ')return false;
-    buf[17]=0;
-    if(!valid_address(buf) || !isdigit((unsigned char)buf[18]))return false;
-    if(n==20 && (buf[18]!='1' || buf[19]!='0'))return false;
-    int v=n==20?10:buf[18]-'0';
-    strcpy(last_device,buf);*level=v;audio_out_bt_level(v);
+    if(!bt_pref_load(BT_CARD_ROOT,last_device,level))return false;
+    audio_out_bt_level(*level);
     return true;
 }
 
@@ -375,10 +366,11 @@ static void handle_line(void)
         return;
     *payload++ = '\0';
     if (strcmp(line, "READY") == 0) {
-        if(last_device[0]){
+        if(reconnecting){
             radio_entry entry={0};
             strcpy(entry.address,last_device);
             if(send_command("resume",&entry,NULL))lv_label_set_text(status,"Reconnecting...");
+            else {skip_resume_once=true;reopen_pending=true;set_reconnecting(false);}
         }else scan();
     } else if (strcmp(line, "ROW") == 0) {
         add_row(payload);
@@ -387,7 +379,9 @@ static void handle_line(void)
             return;
         strcpy(connected, payload);
         // 曲目和敲击音效按这个地址打开 BlueALSA 的 a2dp PCM。
-        remember(connected);
+        if(connected[0])remember(connected);
+        else if(forget_on_disconnect)remember(NULL);
+        forget_on_disconnect=false;
         audio_out_set_bluetooth(connected);
         for (size_t index = 0; index < entry_count; ++index)
             show_entry_state(&entries[index]);
@@ -406,6 +400,11 @@ static void handle_line(void)
         lv_label_set_text(status, payload);
     } else if (strcmp(line, "DONE") == 0) {
         set_busy(false);
+        forget_on_disconnect=false;
+        if(reconnecting){
+            set_reconnecting(false);
+            if(!connected[0])scan();
+        }
     }
 }
 
@@ -440,6 +439,7 @@ void radio_ui_poll(void)
         kill(-child_pid, SIGKILL);
     } else if (!stopping && busy && elapsed >= RADIO_TIMEOUT_MS) {
         timed_out = true;
+        if(reconnecting){skip_resume_once=true;reopen_pending=true;set_reconnecting(false);}
         stop_radio("Wireless operation timed out");
     }
 
@@ -449,6 +449,9 @@ void radio_ui_poll(void)
     read_channel();
     close(channel);
     channel = -1;
+    if(reconnecting&&!stopping){skip_resume_once=true;reopen_pending=true;}
+    set_reconnecting(false);
+    forget_on_disconnect=false;
     child_pid = 0;
     connected[0] = '\0';
     audio_out_set_bluetooth(NULL);
@@ -516,9 +519,12 @@ static bool launch_radio(void)
 
 static void enable_radio(void)
 {
+    bool attempt=bluetooth_mode&&!skip_resume_once&&last_device[0];
+    skip_resume_once=false;
     if (launch_radio()) {
+        set_reconnecting(attempt);
         lv_obj_add_state(toggle, LV_STATE_CHECKED);
-        lv_label_set_text(status, "Starting...");
+        lv_label_set_text(status, attempt?"Reconnecting...":"Starting...");
         set_busy(true);
     } else {
         lv_obj_clear_state(toggle, LV_STATE_CHECKED);
@@ -534,8 +540,21 @@ static void toggle_clicked(lv_event_t *event)
             enable_radio();
     } else {
         remember(NULL);
+        set_reconnecting(false);
+        reopen_pending=false;skip_resume_once=false;
         stop_radio("Turning off...");
     }
+}
+
+static void cancel_reconnect_clicked(lv_event_t *event){
+    (void)event;
+    if(!reconnecting)return;
+    set_reconnecting(false);
+    skip_resume_once=true;
+    reopen_pending=true;
+    // Stop the in-flight bluetoothctl operation via the helper's existing
+    // cleanup path; restart directly into discovery, never retry this device.
+    stop_radio("Cancelling...");
 }
 
 static void refresh_clicked(lv_event_t *event)
@@ -614,6 +633,10 @@ static void make_screens(void)
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
 
+    cancel_reconnect=button(radio_screen,"Cancel",102,180,cancel_reconnect_clicked,LV_EVENT_CLICKED);
+    lv_obj_set_size(cancel_reconnect,156,56);
+    lv_obj_add_flag(cancel_reconnect,LV_OBJ_FLAG_HIDDEN);
+
     password_screen = screen();
     button(password_screen, LV_SYMBOL_LEFT, 76, 24, password_event, LV_EVENT_CLICKED);
     password_title = lv_label_create(password_screen);
@@ -683,6 +706,7 @@ void radio_ui_open(lv_obj_t *parent, const lv_font_t *font, bool bluetooth)
         reopen_pending = true;
         stop_radio("Switching...");
     } else if (!child_pid) {
+        if(saved_level)radio_restore(saved_level);
         clear_rows();
         enable_radio();
     } else if (stopping) {
@@ -693,7 +717,9 @@ void radio_ui_open(lv_obj_t *parent, const lv_font_t *font, bool bluetooth)
 
 void radio_ui_close(void)
 {
-    if(last_device[0])remember(last_device);
+    if(connected[0])remember(connected);
+    set_reconnecting(false);
+    skip_resume_once=false;
     reopen_pending = false;
     audio_out_set_bluetooth(NULL);
     stop_radio("Turning off...");

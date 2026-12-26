@@ -366,8 +366,31 @@ static void gui_tests(void) {
     record_release(&clip);
     radio_off();assert(!radio.pid && radio.fd==-1);
 }
+static void resume_tests(void){
+    char last[18];int level=4;
+    assert(bt_pref_load(card,last,&level)&&!strcmp(last,ADDRESS));
+    script(RADIO_SCRIPT,
+        "read cmd device; [ \"$cmd $device\" = 'RESUME " ADDRESS "' ] || exit 3\n"
+        "printf 'MIC\\t" MIC "\\n'\nread cmd\n");
+    show(HOME,"");draw();tap(180,139);wait_state(READY);
+    assert(!strcmp(pcm_path,MIC));radio_off();
+    script(RADIO_SCRIPT,
+        "read cmd device; [ \"$cmd $device\" = 'RESUME " ADDRESS "' ] || exit 3\n"
+        "printf 'ERROR\\tNot connected\\n'\nread cmd; [ \"$cmd\" = SCAN ] || exit 2\n"
+        "printf 'DEVICE\\t" ADDRESS "\\tpaired\\tStudio Buds\\nLIST\\t\\n'\nread cmd\n");
+    show(HOME,"");draw();tap(180,139);wait_state(DEVICES);assert(total==1);radio_off();
+    script(RADIO_SCRIPT,
+        "read cmd device; case \"$cmd\" in RESUME) read ignored ;; SCAN) "
+        "printf 'DEVICE\\t" ADDRESS "\\tpaired\\tStudio Buds\\nLIST\\t\\n' ;; esac\nread cmd\n");
+    show(HOME,"");draw();tap(180,139);assert(state==RECONNECT_DEVICE);
+    snap("recorder-reconnect.ppm");tap(180,287);wait_state(DEVICES);
+    assert(total==1&&bt_pref_load(card,last,&level)&&!strcmp(last,ADDRESS));
+    radio_off();
+    puts("Recorder shared headset preference, resume success, failure fallback and cancellation passed");
+}
 int main(void) {
     assert(mkdtemp(card));
+    char apps[128];snprintf(apps,sizeof apps,"%s/apps",card);assert(!mkdir(apps,0700));
     storage_tests();native_tests();parser_tests();
     lv_init();
     lv_disp_draw_buf_t buf;lv_disp_draw_buf_init(&buf,pixels,NULL,360*360);
@@ -377,7 +400,7 @@ int main(void) {
     lv_indev_drv_t in;lv_indev_drv_init(&in);
     in.type=LV_INDEV_TYPE_POINTER;in.read_cb=simulate;
     lv_indev_t *input=lv_indev_drv_register(&in);assert(input);
-    gui_tests();receiver_gui_tests();
+    gui_tests();resume_tests();receiver_gui_tests();
     show(HOME,"");draw();swipe_left();assert(done&&state==HOME);
     lv_indev_delete(input);lv_disp_remove(screen);lv_mem_free(d.draw_ctx);
     puts("Recorder: simulated touch, headset selection, pitch, replay, deletion, conversion and failure tests passed");

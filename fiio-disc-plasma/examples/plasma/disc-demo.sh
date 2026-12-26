@@ -238,18 +238,21 @@ bluetooth_resume() {
     emit STATUS 'Reconnecting...'
     bt info "$address" > "$result_file" 2>&1
     if grep -q 'Paired: yes' "$result_file"; then
-        run bluetoothctl --timeout 12 connect "$address" >&2
-        bt info "$address" > "$result_file" 2>&1
+        if ! grep -q 'Connected: yes' "$result_file"; then
+            run bluetoothctl --timeout 12 connect "$address" >&2
+            bt info "$address" > "$result_file" 2>&1
+        fi
         if grep -q 'Connected: yes' "$result_file"; then
             bt_link=$address
             emit LINK "$address"
-            printf 'ROW\t%s\tpaired\tLast device\n' "$address"
+            name=$(awk '/^[[:space:]]*Alias:/ {sub(/^[[:space:]]*Alias:[[:space:]]*/, ""); print; exit}' "$result_file" | tr -d '[:cntrl:]' | cut -c1-100)
+            printf 'ROW\t%s\tpaired\t%s\n' "$address" "${name:-Last device}"
             emit STATUS 'Connected'
             return
         fi
     fi
-    emit STATUS 'Searching...'
-    bluetooth_scan
+    # The UI sends a separate scan after DONE, so Cancel only covers reconnect.
+    emit STATUS 'Reconnect failed'
 }
 
 bluetooth_connect() {

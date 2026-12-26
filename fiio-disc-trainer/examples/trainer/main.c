@@ -542,7 +542,7 @@ int main(void){
 
     music_set_attenuation(76);
     build_ui();
-    if(radio_restore(&bt_volume))radio_ui_open(player,&names20,true);
+    radio_restore(&bt_volume);
     unsigned route=audio_out_route_version();
     music_status last=MUSIC_STOPPED;
     int last_key=KEY_UNKNOWN;

@@ -17,7 +17,7 @@ Tap a view to show controls; tap **Show visual** to hide them. Swipe up on the c
 
 ## Install or update
 
-Use DISC firmware with third-party app support. Extract the ZIP to the TF card root, overwriting the existing `apps/plasma` files if updating. Open `apps/plasma/app.json` in File Browser and confirm installation. The internal folder/executable remains `plasma` to make this an upgrade rather than a separate app. The launcher name is now **Visualizations**. Preserve `.last-bt` to keep the saved Bluetooth receiver.
+Use DISC firmware with third-party app support. Extract the ZIP to the TF card root, overwriting the existing `apps/plasma` files if updating. Open `apps/plasma/app.json` in File Browser and confirm installation. The internal folder/executable remains `plasma` to make this an upgrade rather than a separate app. The launcher name is now **Visualizations**. Preserve `apps/.last-bt` to keep the saved Bluetooth receiver.
 
 For Bluetooth output, swipe up on the controls and tap Bluetooth before choosing a song. Start at low volume. The Plasma view contains flickering light; avoid it if sensitive to flashing visuals.
 

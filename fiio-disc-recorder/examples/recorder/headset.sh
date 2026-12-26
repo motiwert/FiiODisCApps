@@ -173,6 +173,7 @@ connect() {
     emit STATUS 'Connecting'
     bt info "$1" > "$result" 2>&1
     if ! grep -q 'Paired: yes' "$result"; then
+        if [ "${2:-}" = resume ]; then emit ERROR 'Headset no longer paired'; return; fi
         emit STATUS 'Pairing headset'
         run bluetoothctl --agent NoInputNoOutput --timeout 25 pair "$1" >&2
         bt info "$1" > "$result" 2>&1
@@ -319,6 +320,7 @@ main() {
         case "$operation" in
             SCAN) [ "$mode" != headset ] || scan ;;
             CONNECT) [ "$mode" != headset ] || connect "$address" ;;
+            RESUME) [ "$mode" != headset ] || connect "$address" resume ;;
             LISTEN) [ "$mode" != receiver ] || listen_receiver ;;
             CHECK) [ "$mode" != receiver ] || check_receiver "$address" ;;
             QUIT) exit 0 ;;

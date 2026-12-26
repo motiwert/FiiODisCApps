@@ -47,7 +47,7 @@ No audio files are created or changed.
 
 1. Put the receiver in pairing mode and start at low volume.
 2. Swipe up from the Toolbox home screen and tap **Bluetooth**, select the speaker or headphones, wait for Connected, then tap Back.
-3. Start the metronome, tuning whistle, scale drill or chord preview. The volume control shows **BT** and uses a separate 0–10 wireless level. The last successful playback connection is remembered on the card; reopen Bluetooth to reconnect.
+3. Start the metronome, tuning whistle, scale drill or chord preview. The volume control shows **BT** and uses a separate 0–10 wireless level. The last successful connection and wireless volume are shared with the other apps via `apps/.last-bt`; tap Bluetooth to reconnect. Cancel or failure opens the usual device search.
 4. Disconnect or switch Bluetooth off before using wired output. A failed wireless stream does not automatically switch to the jack.
 
 A2DP output has transport latency; wired audio is preferable for low-latency metronome practice.

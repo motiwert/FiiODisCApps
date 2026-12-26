@@ -3,6 +3,7 @@
 // UI thread owns both child processes. Neither discovery nor waiting for
 // a Bluetooth packet should prevent a Stop tap from being processed.
 #include "record.h"
+#include "bt_prefs.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -26,7 +27,7 @@
 #define PCM_TOOL "/usr/bin/bluealsa-cli"
 #endif
 
-enum screen {HOME, FINDING, DEVICES, PAIRING, RECONNECTING, READY, RECORDING, SAVED, PLAYING, CONFIRM_DELETE, PROBLEM,
+enum screen {HOME, FINDING, DEVICES, PAIRING, RECONNECTING, RECONNECT_DEVICE, READY, RECORDING, SAVED, PLAYING, CONFIRM_DELETE, PROBLEM,
               SEARCH_OLD, OLDER, CONVERTING, COPIED, RX_WAIT, RX_CHECK};
 static enum screen state;
 static bool redraw;
@@ -149,6 +150,25 @@ static void scan(void) {
     }
     if (send_request("SCAN\n")) show(FINDING, fresh ? "Starting Bluetooth" : "Searching for headsets");
 }
+// Recorder's initial headset connection shares the playback preference.
+static void start_headset(void){
+    char address[18];int level=4;
+    if(!bt_pref_load(CARD_ROOT,address,&level)){scan();return;}
+    radio_off();receiver_mode=false;
+    record_release(&clip);
+    page=total=0;
+    memset(&selected,0,sizeof selected);
+    strcpy(selected.addr,address);strcpy(selected.name,"Last headset");selected.known=true;
+    if(!spawn_child(&radio,"/bin/sh",RADIO_SCRIPT,NULL,true)){
+        show(PROBLEM,"Radio unavailable");return;
+    }
+    char request[40];snprintf(request,sizeof request,"RESUME\t%s\n",address);
+    show(RECONNECT_DEVICE,"Reconnecting");
+    send_request(request);
+}
+static void cancel_headset_reconnect(void){
+    radio_off();scan();
+}
 static void receive_audio(void){
     record_release(&clip);
     radio_off();receiver_mode=true;
@@ -212,11 +232,15 @@ static bool parse_receiver(char *s){
 }
 static void handle_line(char *s) {
     char *tag=strsep(&s,"\t");
-    bool connecting=state==PAIRING || state==RECONNECTING;
+    bool connecting=state==PAIRING || state==RECONNECTING || state==RECONNECT_DEVICE;
     bool receiving=state==RX_WAIT||state==RX_CHECK;
     if (!s || (!connecting && state!=FINDING&&!receiving)) return;
     if (!strcmp(tag,"STATUS")) show(state,s);
-    else if (!strcmp(tag,"ERROR")) {if(receiving)pcm_path[0]=0;show(PROBLEM,s);}
+    else if (!strcmp(tag,"ERROR")) {
+        if(state==RECONNECT_DEVICE){scan();return;}
+        if(receiving)pcm_path[0]=0;
+        show(PROBLEM,s);
+    }
     else if(receiving&&!strcmp(tag,"RECEIVER")){
         if(!receiver_mode||!parse_receiver(s)){pcm_path[0]=0;show(PROBLEM,"Invalid stereo PCM");return;}
         if(state==RX_CHECK)open_capture();
@@ -227,8 +251,13 @@ static void handle_line(char *s) {
         if (total) show(DEVICES,"");
         else show(PROBLEM,"No headsets found");
     } else if (connecting && !strcmp(tag,"MIC")) {
-        if (!is_microphone(s)) { show(PROBLEM,"Wrong microphone"); return; }
+        if (!is_microphone(s)) { if(state==RECONNECT_DEVICE)scan();else show(PROBLEM,"Wrong microphone"); return; }
         strcpy(pcm_path,s);
+        if(state!=RECONNECTING){
+            char old[18];int level=4;
+            bt_pref_load(CARD_ROOT,old,&level);
+            bt_pref_save(CARD_ROOT,selected.addr,level);
+        }
         if (state==RECONNECTING) play_memo();
         else show(READY,"");
     }
@@ -320,12 +349,14 @@ static void poll_session(uint32_t now) {
     ssize_t n=read(radio.fd,data,sizeof data);
     if (n>0) feed(data,(size_t)n);
     else if (n==0 || (errno!=EAGAIN && errno!=EINTR)) {
+        if(state==RECONNECT_DEVICE){cancel_headset_reconnect();return;}
         if (state==RECORDING) finish("Bluetooth stopped");
         if (state==PLAYING && !record_native(&clip)) end_preview("Bluetooth stopped");
         if (state!=SAVED && state!=CONFIRM_DELETE && state!=PROBLEM && !(state==PLAYING&&record_native(&clip))) show(PROBLEM,"Bluetooth stopped");
         radio_off();
         if (state==SAVED) redraw=true;
     }
+    if(state==RECONNECT_DEVICE&&now-operation_at>75000u){cancel_headset_reconnect();return;}
     if ((state==RX_WAIT&&now-operation_at>180000u) || ((state==FINDING || state==PAIRING || state==RECONNECTING || state==RX_CHECK) && now-operation_at>75000u)) {
         radio_off(); show(PROBLEM,"Bluetooth timed out");
     }

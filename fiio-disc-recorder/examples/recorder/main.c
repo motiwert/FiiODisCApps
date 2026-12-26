@@ -116,9 +116,10 @@ static void press(lv_event_t *event) {
     if (redraw) return;
     switch (a) {
         case EXIT_APP: done=1; break;
-        case SCAN: scan(); break;
+        case SCAN: if(state==HOME)start_headset();else scan(); break;
         case RECEIVE_AUDIO: receive_audio(); break;
         case HOME_PAGE: case CANCEL:
+            if(state==RECONNECT_DEVICE){cancel_headset_reconnect();break;}
             radio_off();
             if (state==RECONNECTING||(state==RX_CHECK&&clip.sealed)) show(SAVED,review_note);
             else { close_old(); record_release(&clip); show(HOME,""); }
@@ -265,7 +266,7 @@ static void draw(void) {
             button(CANCEL,180,287,152,50,"Cancel",TILE);
             break;
         }
-        case FINDING: case PAIRING: case RECONNECTING: {
+        case FINDING: case PAIRING: case RECONNECTING: case RECONNECT_DEVICE: {
             caption("BLUETOOTH",MINT);
             lv_obj_t *spinner=lv_spinner_create(lv_scr_act(),1100,88);
             lv_obj_set_size(spinner,62,62);

@@ -10,9 +10,10 @@ address=12:34:56:78:90:AB
 devpath=/org/bluealsa/hci0/dev_12_34_56_78_90_AB
 rate=8000
 profile=hfpag
+paired=yes
 bt() {
     case "$1" in
-        info) printf 'Paired: yes\nConnected: yes\n' ;;
+        info) printf 'Paired: %s\nConnected: yes\n' "$paired" ;;
         paired-devices) printf 'Device %s Studio Buds\n' "$address" ;;
         devices) printf '\033[0mDevice %s Studio Buds\nDevice 00:11:22:33:44:55 Travel\n' "$address" ;;
         *) exit 20 ;;
@@ -46,4 +47,11 @@ profile=a2dpsnk
 rate=8000
 if microphone "$address"; then exit 23; fi
 if (connect "invalid") >/dev/null; then exit 24; fi
+profile=hfpag
+connect "$address" resume > selected.txt
+grep -q "^MIC.*$devpath/hfpag/source$" selected.txt
+paired=no
+connect "$address" resume > selected.txt
+grep -q '^ERROR.*Headset no longer paired' selected.txt
+! grep -q '^MIC' selected.txt
 echo 'Recorder: headset discovery, HFP/HSP source and PCM format checks passed'

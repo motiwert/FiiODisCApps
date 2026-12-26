@@ -8,6 +8,8 @@ Recorder saves WAV files to the microSD card from either a Bluetooth headset mic
 
 **Test a short recording first.** The receiver mode has passed simulated connection and native WAV tests, but incoming Bluetooth pairing, codec negotiation and wired playback have not yet been verified on a physical DISC.
 
+When you tap **Headset mic**, Recorder first tries the last paired headset shared by the playback apps (`apps/.last-bt` on the TF card). Tap **Cancel** or wait for failure to search for another headset. A successful microphone connection updates the shared device; the separate stereo BT audio receiver is unchanged.
+
 ## Install or update
 
 1. Close Recorder. Extract [Recorder-TF.zip](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) to the top level of your card. Merge the `apps` folder and replace the files in `apps/recorder/`. Leave the separate `Recordings` folder in place.

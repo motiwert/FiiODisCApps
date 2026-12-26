@@ -353,7 +353,7 @@ int main(void){
     lv_timer_set_period(input->driver->read_timer,10);
     waves();build_ui();
     audio_out_bt_level(bt_volume);
-    if(radio_restore(&bt_volume))radio_ui_open(player,&radio_font,true);
+    radio_restore(&bt_volume);
     uint32_t previous=monotonic_ms(),last=previous;
     int state=-1;
     while(!done&&fbdev_is_ready()){

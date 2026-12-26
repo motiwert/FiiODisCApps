@@ -11,13 +11,15 @@ devpath=/org/bluealsa/hci0/dev_12_34_56_78_90_AB
 rate=8000
 profile=hfpag
 connected=yes
+paired=yes
 allow_profile=no
 bt() {
     [ "$1" = info ] && [ "$2" = "$address" ] || exit 20
-    printf 'Paired: yes\nConnected: %s\n' "$connected"
+    printf 'Paired: %s\nConnected: %s\nAlias: Studio Buds\n' "$paired" "$connected"
 }
 run() {
     case "$1 $2" in
+        "bluetoothctl --timeout") [ "$4" = connect ] && [ "$5" = "$address" ] || exit 28 ;;
         "bluealsa-cli list-pcms")
             echo "/org/bluealsa/hci0/dev_00_11_22_33_44_55/hfpag/source"
             echo "$devpath/hfpag/sink"
@@ -62,4 +64,15 @@ connected=no
 bluetooth_mic > selected.txt
 grep -q '^MIC_ERROR.*Bluetooth not connected' selected.txt
 [ -z "$bt_link" ] && [ ! -s profile-attempts ]
+connected=yes
+bluetooth_resume > selected.txt
+grep -q "^LINK.*$address" selected.txt
+grep -q '^ROW.*Studio Buds' selected.txt
+connected=no
+bluetooth_resume > selected.txt
+grep -q '^STATUS.*Reconnect failed' selected.txt
+! grep -q '^LINK' selected.txt
+paired=no
+bluetooth_resume > selected.txt
+grep -q '^STATUS.*Reconnect failed' selected.txt
 echo 'Toolbox: reuse connected headset, voice-profile negotiation without discovery, PCM validation and disconnected cases passed'

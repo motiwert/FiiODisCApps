@@ -22,7 +22,7 @@ Use DISC firmware with third-party app support and a backed-up microSD (TF) card
 3. On the DISC, open **File Browser** and select **apps → app name → app.json**. For example, open `apps/theremin/app.json`.
 4. Confirm installation for each app you want, then launch it from Home. Start at low volume.
 
-To update, exit the app, copy the new files over the same folder and reinstall from its manifest. Preserve `.last-bt` if you want to keep the saved Bluetooth device.
+To update, exit the app, copy the new files over the same folder and reinstall from its manifest. Preserve `apps/.last-bt` if you want to keep the shared saved Bluetooth device.
 
 ## Larger touch controls
 
@@ -98,7 +98,7 @@ The DISC closes the stock Bluetooth connection when a third-party app starts. Tr
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
 4. Check for the Bluetooth indicator before playing. Use wired headphones for lower latency on Theremin and the Toolbox metronome.
 
-These apps remember their last connected device on a writable card. Trainer, Visualizations and Theremin try to reconnect when launched; Toolbox reconnects when you open Bluetooth. Switching Bluetooth off or explicitly disconnecting clears the saved choice. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. The tuner stops playback, reuses the headset already connected in the Toolbox Bluetooth menu, and opens only its voice microphone. If no headset is connected, use Bluetooth to connect one first. Back closes microphone capture without deliberately disconnecting the headset.
+The last successful headset/speaker connection and playback volume are shared across Trainer, Visualizations, Toolbox, Theremin and Recorder's headset mode in `apps/.last-bt` on the TF card. Older per-app preferences are imported from the newest valid record if the shared file is missing. No Bluetooth service starts when an app opens. Tap **Bluetooth** (or **Headset mic** in Recorder) to try reconnecting to the saved paired device. Tap **Cancel** during reconnection, or wait for failure, to search for devices and select one as usual. Successful selection updates the shared preference. Turning Bluetooth off or explicitly disconnecting in a playback app clears the shared choice; cancellation or failed reconnection keeps it. Recorder's stereo receiver remains separate. Pairing keys are managed by the firmware. Pairing without a PIN is required. Compatibility depends on the firmware and receiver. The Toolbox BT tuner uses a headset microphone in HFP/HSP mode, not A2DP. The tuner stops playback, reuses the headset already connected in the Toolbox Bluetooth menu, and opens only its voice microphone. If no headset is connected, use Bluetooth to connect one first. Back closes microphone capture without deliberately disconnecting the headset.
 
 ## Development and support
 
