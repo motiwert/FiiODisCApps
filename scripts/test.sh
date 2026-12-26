@@ -55,6 +55,8 @@ gcc "${common[@]}" fiio-disc-plasma/examples/plasma/test_visualizer.c -lm -o "$w
 gcc "${common[@]}" fiio-disc-trainer/examples/trainer/test.c -lm -o "$work/trainer"
 "$work/trainer" > "$work/tones.txt"
 echo "Trainer combinations passed: $(wc -l < "$work/tones.txt")"
+gcc "${common[@]}" -D_GNU_SOURCE fiio-disc-trainer/examples/trainer/test_seek.c -ldl -lm -o "$work/seek"
+"$work/seek"
 echo "Testing Recorder"
 dir=fiio-disc-recorder/examples/recorder
 gcc "${common[@]}" "${flags[@]}" "$dir"/{test_recorder,record,hebrew_20}.c "$work/host.a" -lm -o "$work/recorder"

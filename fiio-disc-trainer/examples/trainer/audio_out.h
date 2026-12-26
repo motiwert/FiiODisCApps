@@ -21,6 +21,7 @@ audio_out *audio_out_open(unsigned int rate, bool bluetooth);
 bool audio_out_is_bluetooth(const audio_out *out);
 int audio_out_write(audio_out *out, const int32_t *frames, unsigned int count);
 int audio_out_drain(audio_out *out);
+int audio_out_discard(audio_out *out);
 void audio_out_close(audio_out *out);
 
 #endif

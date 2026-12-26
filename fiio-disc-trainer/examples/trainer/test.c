@@ -34,7 +34,7 @@ int main(void){
         if(setting!=TRAINER_PITCH_MIN && setting!=0 && setting!=TRAINER_PITCH_MAX &&
            !(speed>=50 && speed<=150 && setting>=-6 && setting<=6) &&
            speed!=25 && speed!=100 && speed!=200 && speed!=400)continue;
-        frames=crossings=prev=0;
+        frames=crossings=prev=0;source_rate=44100;set_source_clock(0);
         memset(&dsp,0,sizeof dsp);
         dsp.used=M;
         set_pitch(setting);
@@ -49,6 +49,7 @@ int main(void){
         }
         assert(!flush_tail(NULL));
         assert(frames==expected_frames);
+        assert(abs((int)music_position_ms()-5000)<=1);
         double measured=crossings*44100./(end-begin);
         double expected=440*pow(2.,(100*setting+fine_setting)/1200.);
         printf("%d%% %+d st %+d c %.2f Hz %d frames\n",speed,setting,fine_setting,measured,frames);

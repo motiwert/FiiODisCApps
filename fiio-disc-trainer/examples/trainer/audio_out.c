@@ -330,6 +330,18 @@ int audio_out_drain(audio_out *out)
     return out->bluetooth ? drain_bluetooth(out) : drain_local(out);
 }
 
+/* Discard queued samples on a seek, rather than audibly playing the old
+ * position before the first samples from the new position. */
+int audio_out_discard(audio_out *out){
+    if(!out||out->version!=audio_out_route_version())return -1;
+    if(!out->bluetooth){
+        if(pcm_stop(out->local)<0)return -1;
+        return pcm_prepare(out->local);
+    }
+    if(!alsa.pcm_prepare||alsa.pcm_drop(out->remote)<0)return -1;
+    return alsa.pcm_prepare(out->remote);
+}
+
 void audio_out_close(audio_out *out)
 {
     if (!out)

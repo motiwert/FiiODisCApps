@@ -108,8 +108,12 @@ int main(void){
     atomic_store(&wireless,false);swipe(true,1);tap(180,159);
     assert(page==TUNER&&mic.state==MIC_ERROR&&!strcmp(mic.message,"Bluetooth not connected")&&mic_requests==2);
     snap("toolbox-bt-tuner.ppm");tap(180,273);assert(page==HOME&&audio_out_bluetooth_active());
+    step(1,75,180);step(1,125,180);assert(!done&&lv_obj_get_x(lv_scr_act())==50);
+    step(0,125,180);assert(!done);for(int i=0;i<3;i++)step(0,125,180);
+    assert(!done&&lv_obj_get_x(lv_scr_act())==0);
     step(1,75,180);step(1,125,180);step(1,185,180);step(1,255,180);step(0,255,180);
-    assert(done&&page==HOME);
+    assert(!done);for(int i=0;i<3;i++)step(0,255,180);
+    assert(done&&page==HOME&&lv_obj_get_x(lv_scr_act())==360);
     stop_sound();lv_indev_delete(indev);lv_disp_remove(display);lv_mem_free(d.draw_ctx);
     puts("Toolbox touch navigation, controls and keyboard selection passed");
 }

@@ -26,7 +26,7 @@ To update, exit the app, copy the new files over the same folder and reinstall f
 
 ## Larger touch controls
 
-Swipe up or down to move between full-screen control pages. Trainer has separate playback/Bluetooth, pitch/tempo and fine-tuning/save pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages. **Swipe right on the app controls to exit**: Theremin requires Settings, and Visualizations requires visible controls so playing/Plasma gestures remain available. Finish or cancel an active file edit, export or recording before exiting.
+Swipe up or down to move between full-screen control pages. Trainer has separate playback/Bluetooth, pitch/tempo and fine-tuning/save pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages. **Swipe right on the app controls to exit**: the screen follows your finger and slides off-screen on release; a short swipe returns it to its original position. Theremin requires Settings, and Visualizations requires visible controls so playing/Plasma gestures remain available. Finish or cancel an active file edit, export or recording before exiting.
 
 ## Theremin
 
@@ -38,7 +38,7 @@ Start near the bottom of the pad. Slide right to raise pitch and up to increase 
 
 ## Trainer
 
-![Trainer pitch and speed controls and Hebrew file browser](fiio-disc-trainer/Trainer-UI.png)
+![Trainer playback, pitch, fine tuning and track position](fiio-disc-trainer/Trainer-UI.png)
 
 To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Swipe up twice to **Fine tuning & save**, then tap **Save MP3** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
 
@@ -46,6 +46,8 @@ To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
 - Large changes can introduce audible artifacts, especially on vocals and percussion.
 - Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key on all three pages, updating as you change pitch. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.
+
+While playing or paused in Trainer, swipe **left** to open **Track position**. Drag the elapsed-time slider to seek, or tap −10s/+10s for smaller jumps. Playback retains the selected key, fine tuning and tempo. Swipe right or tap Back to return to the controls. The time refers to the original track, not the tempo-adjusted output. If the firmware's seek API or track duration cannot be verified, the scrubber is disabled instead of guessing.
 
 Trainer and Visualizations have an **Auto next: ON/OFF** switch (middle page in Trainer, audio page in Visualizations). It is off when the app starts; when enabled, natural completion starts playing the next recognized audio file in the current folder, stopping at the end. Pausing and errors do not advance. Play/Pause resumes from the same position. Previous restarts the current file, or goes to the preceding file if within its first two seconds; Next selects the following audio file. Both continue playing if playback was active.
 

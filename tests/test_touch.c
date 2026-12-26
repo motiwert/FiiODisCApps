@@ -23,6 +23,12 @@ bool music_visual_snapshot(VisSnapshot *s){*s=simulated_pcm;return true;}
 void set_pitch(int n){}
 #ifdef TRAINER
 void set_fine_pitch(int n){}
+static unsigned simulated_position=60000,simulated_duration=240000,seek_calls;
+unsigned music_position_ms(void){return simulated_position;}
+unsigned music_duration_ms(void){return simulated_duration;}
+bool music_seek_available(void){return simulated_status==MUSIC_PLAYING||simulated_status==MUSIC_PAUSED;}
+bool music_seek_ms(unsigned pos){assert(pos<=simulated_duration);simulated_position=pos;seek_calls++;return true;}
+bool music_seek_failed(void){return false;}
 static int simulated_key=21;
 int music_get_key(void){return simulated_key;}
 void music_clear_key(void){simulated_key=KEY_UNKNOWN;}
@@ -71,6 +77,7 @@ static void step(int down,int x,int y){
 }
 static void swipe_right(void){
     step(1,75,180);step(1,125,180);step(1,185,180);step(1,255,180);step(0,255,180);
+    for(int i=0;i<3;i++)step(0,255,180);
 }
 #ifdef TRAINER
 static void swipe_trainer(bool up){
@@ -101,7 +108,10 @@ static void exercise(void){
     atomic_store(&status,READY);
     swipe_right();assert(!done&&!held); /* the playing pad is not an exit control */
     step(1,180,50);step(0,180,50);assert(lv_scr_act()==settings_screen);
-    swipe_right();assert(done);
+    step(1,75,180);step(1,125,180);assert(lv_obj_get_x(lv_scr_act())==50&&!done);
+    step(0,125,180);assert(!done&&lv_obj_get_x(lv_scr_act())>0);
+    step(0,125,180);step(0,125,180);assert(!done&&lv_obj_get_x(lv_scr_act())==0);
+    swipe_right();assert(done&&lv_obj_get_x(lv_scr_act())==360);
     puts("Theremin touch, protected playing pad, settings exit and buttons passed");
 #else
     build_ui();
@@ -207,6 +217,27 @@ static void exercise(void){
     puts("Visualization selector switches all four modes without restarting music");
 #endif
 #ifdef TRAINER
+    /* Left from playback opens a scrubber, right returns to the same page.
+     * Slider drags are never mistaken for horizontal screen swipes. */
+    step(1,285,200);step(1,235,200);assert(!done&&lv_obj_get_x(player)==-50);
+    step(1,175,200);step(0,105,200);assert(lv_scr_act()==player);
+    step(0,105,200);step(0,105,200);
+    assert(lv_scr_act()==seek_screen&&lv_obj_get_x(player)==0&&!done);
+    assert(lv_slider_get_value(seek_slider)==2500);
+    assert(!strcmp(lv_label_get_text(seek_time),"1:00 / 4:00"));
+    snap("trainer-seek.ppm");
+    step(1,80,166);step(1,270,166);
+    assert(seek_dragging&&seek_calls==0&&lv_obj_get_x(seek_screen)==0);
+    step(0,270,166);
+    assert(!seek_dragging&&seek_calls==1&&simulated_position>180000&&lv_scr_act()==seek_screen);
+    unsigned was=simulated_position;
+    step(1,75,233);step(0,75,233);assert(seek_calls==2&&simulated_position==was-10000);
+    step(1,285,233);step(0,285,233);assert(seek_calls==3&&simulated_position==was);
+    step(1,180,233);step(0,180,233);assert(simulated_status==MUSIC_PAUSED);
+    step(1,180,233);step(0,180,233);assert(simulated_status==MUSIC_PLAYING);
+    step(1,75,115);step(1,125,115);step(1,185,115);step(0,255,115);
+    step(0,255,115);step(0,255,115);
+    assert(lv_scr_act()==player&&!done&&lv_obj_get_x(seek_screen)==0);
     swipe_trainer(true);assert(swipe_position(trainer_deck)==1);
     step(1,289,125);step(0,289,125);step(1,289,125);step(0,289,125);
     swipe_trainer(true);assert(swipe_position(trainer_deck)==2);
@@ -271,8 +302,17 @@ static void exercise(void){
     swipe_go(visual_deck,1);int exit_y=252;
 #endif
     bool was_auto=auto_next;
-    step(1,75,exit_y);step(1,125,exit_y);step(1,185,exit_y);step(0,255,exit_y);
-    assert(done&&auto_next==was_auto);
+    step(1,75,exit_y);step(1,125,exit_y);
+    assert(!done&&lv_obj_get_x(lv_scr_act())==50);
+    assert(lv_color_to32(screen_copy[180*360+10])==lv_color_to32(lv_color_black()));
+    step(0,125,exit_y);assert(!done&&lv_obj_get_x(lv_scr_act())>0);
+    step(0,125,exit_y);step(0,125,exit_y);
+    assert(!done&&lv_obj_get_x(lv_scr_act())==0&&auto_next==was_auto);
+    step(1,75,exit_y);step(1,125,exit_y);step(1,185,exit_y);
+    assert(!done&&lv_obj_get_x(lv_scr_act())==110);
+    step(0,255,exit_y);assert(!done&&lv_obj_get_x(lv_scr_act())>180);
+    step(0,255,exit_y);step(0,255,exit_y);
+    assert(done&&lv_obj_get_x(lv_scr_act())==360&&auto_next==was_auto);
     puts("Player touch, drag, auto-next and rotated right-exit passed");
 #endif
 }

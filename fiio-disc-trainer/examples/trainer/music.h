@@ -27,6 +27,12 @@ int music_play(disc_hw_audio *audio, const char *path);
 void music_stop(void);
 void music_pause(bool pause);
 bool music_at_beginning(void);
+/* Source-file timeline, unaffected by pitch/tempo. Zero duration means unknown. */
+unsigned music_position_ms(void);
+unsigned music_duration_ms(void);
+bool music_seek_available(void);
+bool music_seek_ms(unsigned position);
+bool music_seek_failed(void);
 void music_set_attenuation(unsigned int value);
 music_status music_get_status(void);
 /* 0..11 major, 12..23 minor, -1 unknown. */

@@ -89,7 +89,7 @@ static Listing files,browse;
 static size_t offset,index_now;
 static bool all;
 static lv_obj_t *panel_parent,*trainer_deck;
-static lv_obj_t *player,*picker,*export_screen,*export_name,*export_detail,*export_progress_label,*export_start_label,*export_back_label,*rows[5],*folder,*page_label,*filter;
+static lv_obj_t *player,*picker,*seek_screen,*seek_slider,*seek_track,*seek_time,*seek_state,*seek_play,*export_screen,*export_name,*export_detail,*export_progress_label,*export_start_label,*export_back_label,*rows[5],*folder,*page_label,*filter;
 static int speed=100, pitch, fine, volume=4;
 static disc_hw_audio *dac;
 static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol,*key_label,*pitch_key_label,*fine_key_label,*fine_label;
@@ -97,11 +97,12 @@ static const char *error;
 static int bt_volume=4;
 static bool auto_next,track_pending;
 static lv_obj_t *auto_label;
-static bool exporting_started;
+static bool exporting_started,seek_dragging;
+static unsigned seek_preview,seek_last_position=UINT_MAX,seek_last_duration=UINT_MAX;
 static int shown_export_status=-1,shown_export_stage=-1;
 static unsigned shown_export_value;
 static char export_path[PATH_MAX];
-enum { AUTO_NEXT, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, FINE_DOWN, FINE_RESET, FINE_UP, SAVE, EXPORT_START, EXPORT_BACK, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+enum { AUTO_NEXT, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, FINE_DOWN, FINE_RESET, FINE_UP, SAVE, EXPORT_START, EXPORT_BACK, SEEK_BACK, SEEK_PLAY, SEEK_MINUS, SEEK_PLUS, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
 static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
@@ -119,6 +120,63 @@ static size_t neighbor(int direction){
         }
     }
     return SIZE_MAX;
+}
+static void format_time(char *out,size_t n,unsigned ms){
+    unsigned sec=ms/1000;
+    if(sec>=3600)snprintf(out,n,"%u:%02u:%02u",sec/3600,sec/60%60,sec%60);
+    else snprintf(out,n,"%u:%02u",sec/60,sec%60);
+}
+static void refresh_seek(void){
+    if(lv_scr_act()!=seek_screen)return;
+    unsigned duration=music_duration_ms(),position=seek_dragging?seek_preview:music_position_ms();
+    bool available=music_seek_available();
+    if(duration&&position>duration)position=duration;
+    if(!seek_dragging){
+        /* 0..10000 avoids integer overflow in LVGL slider pixel arithmetic
+         * even for multi-hour audio, while displaying time in milliseconds. */
+        unsigned fraction=duration?(unsigned)((uint64_t)position*10000/duration):0;
+        if(lv_slider_get_value(seek_slider)!=(int)fraction)lv_slider_set_value(seek_slider,fraction,LV_ANIM_OFF);
+    }
+    if(position/1000!=seek_last_position||duration!=seek_last_duration){
+        char a[24],b[24];
+        format_time(a,sizeof a,position);
+        if(duration)format_time(b,sizeof b,duration);else strcpy(b,"--:--");
+        lv_label_set_text_fmt(seek_time,"%s / %s",a,b);
+        seek_last_position=position/1000;seek_last_duration=duration;
+    }
+    if(available)lv_obj_clear_state(seek_slider,LV_STATE_DISABLED);
+    else lv_obj_add_state(seek_slider,LV_STATE_DISABLED);
+    enable(SEEK_MINUS,available);enable(SEEK_PLUS,available);
+    music_status st=music_get_status();
+    enable(SEEK_PLAY,files.count>0);
+    const char *message=music_seek_failed()?"Seek failed for this file":st==MUSIC_OPENING?"Opening track...":
+        !available?(duration?"Seeking unavailable":"Duration unavailable"):
+        st==MUSIC_PAUSED?"Paused":"Drag to seek";
+    if(strcmp(lv_label_get_text(seek_state),message))lv_label_set_text(seek_state,message);
+    const char *button=st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_PAUSE " Pause":LV_SYMBOL_PLAY " Play";
+    if(strcmp(lv_label_get_text(seek_play),button))lv_label_set_text(seek_play,button);
+    if(files.count&&strcmp(lv_label_get_text(seek_track),leaf(files.entries[index_now].path)))
+        lv_label_set_text(seek_track,leaf(files.entries[index_now].path));
+}
+static void change_position(lv_event_t *ev){
+    lv_event_code_t code=lv_event_get_code(ev);
+    if(code==LV_EVENT_PRESSED){seek_dragging=music_seek_available();seek_preview=music_position_ms();}
+    if(code==LV_EVENT_VALUE_CHANGED&&seek_dragging){
+        seek_preview=(unsigned)((uint64_t)lv_slider_get_value(seek_slider)*music_duration_ms()/10000);
+        refresh_seek();
+    }
+    if(code==LV_EVENT_RELEASED&&seek_dragging){
+        unsigned position=(unsigned)((uint64_t)lv_slider_get_value(seek_slider)*music_duration_ms()/10000);
+        seek_dragging=false;music_seek_ms(position);refresh_seek();
+    }
+    if(code==LV_EVENT_PRESS_LOST){seek_dragging=false;refresh_seek();}
+}
+static void close_seek(void){
+    seek_dragging=false;lv_scr_load(player);refresh_seek();
+}
+static void open_seek(void){
+    seek_dragging=false;seek_last_position=seek_last_duration=UINT_MAX;
+    lv_scr_load(seek_screen);refresh_seek();
 }
 static void refresh(void){
     lv_label_set_text(auto_label,auto_next?"Auto next: ON":"Auto next: OFF");
@@ -156,6 +214,7 @@ static void refresh(void){
     lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
     if(files.count && strcmp(lv_label_get_text(track),leaf(files.entries[index_now].path)))
         lv_label_set_text(track,leaf(files.entries[index_now].path));
+    refresh_seek();
 }
 
 static void stop_track(void){track_pending=false;music_stop();}
@@ -315,6 +374,13 @@ static void clicked(lv_event_t *ev){
         if(exporting_started&&music_get_status()==MUSIC_EXPORTING){music_cancel_export();lv_label_set_text(export_back_label,"Cancelling...");return;}
         lv_scr_load(player);refresh();return;
     }
+    if(id==SEEK_BACK){close_seek();refresh();return;}
+    if(id==SEEK_MINUS||id==SEEK_PLUS){
+        unsigned pos=music_position_ms();
+        unsigned target=id==SEEK_MINUS?(pos>=10000?pos-10000:0):pos+10000;
+        music_seek_ms(target);refresh_seek();return;
+    }
+    if(id==SEEK_PLAY)id=PLAY;
     if(id>=OPEN){
         if(!choose(id)) return;
         id=PLAY;
@@ -446,7 +512,8 @@ static void build_ui(void){
     play=item("Play",0,55,130,60,PLAY);
     item(LV_SYMBOL_NEXT,105,55,68,60,NEXT);
     state=item("",0,103,0,14,-1);
-    swipe_hint(panel_parent,"Up: pitch / Right: exit",0xaac2dc);
+    swipe_hint(panel_parent,"Left: time / Right: exit",0xaac2dc);
+    item("Swipe up: pitch & tempo",0,-150,0,14,-1);
     panel_parent=swipe_panel(trainer_deck,1);
     item("Pitch & tempo",0,-137,0,20,-1);
     pitch_key_label=item("Key: --",0,-106,0,20,-1);
@@ -473,6 +540,33 @@ static void build_ui(void){
     swipe_hint(panel_parent,"Down: pitch / Right: exit",0xaac2dc);
     panel_parent=NULL;
     swipe_go(trainer_deck,0);
+    seek_screen=lv_obj_create(NULL);
+    lv_scr_load(seek_screen);
+    lv_obj_clear_flag(seek_screen,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_bg_color(seek_screen,lv_color_hex(0x0b1220),0);
+    item("Track position",0,-132,0,20,-1);
+    seek_track=item("",0,-95,0,20,-1);
+    filename_style(seek_track,&names20);lv_obj_set_width(seek_track,250);
+    lv_label_set_long_mode(seek_track,LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_style_text_align(seek_track,LV_TEXT_ALIGN_CENTER,0);
+    seek_time=item("0:00 / --:--",0,-55,0,20,-1);
+    lv_obj_set_style_text_color(seek_time,lv_color_hex(0xffc276),0);
+    seek_slider=lv_slider_create(seek_screen);
+    lv_slider_set_range(seek_slider,0,10000);
+    lv_obj_set_size(seek_slider,244,22);lv_obj_align(seek_slider,LV_ALIGN_CENTER,0,-14);
+    lv_obj_set_style_bg_color(seek_slider,lv_color_hex(0x233147),LV_PART_MAIN);
+    lv_obj_set_style_bg_color(seek_slider,lv_color_hex(0x65efca),LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(seek_slider,lv_color_hex(0xf5f8ff),LV_PART_KNOB);
+    lv_obj_set_style_pad_all(seek_slider,6,LV_PART_KNOB);
+    lv_obj_set_ext_click_area(seek_slider,12);
+    lv_obj_add_flag(seek_slider,LV_OBJ_FLAG_PRESS_LOCK);
+    lv_obj_add_event_cb(seek_slider,change_position,LV_EVENT_ALL,NULL);
+    item("-10s",-105,53,72,60,SEEK_MINUS);
+    seek_play=item(LV_SYMBOL_PLAY " Play",0,53,130,60,SEEK_PLAY);
+    item("+10s",105,53,72,60,SEEK_PLUS);
+    lv_obj_set_style_bg_color(buttons[SEEK_PLAY],lv_color_hex(0x14635d),0);
+    seek_state=item("Drag to seek",0,99,0,14,-1);
+    item(LV_SYMBOL_LEFT " Back",0,132,146,45,SEEK_BACK);
     export_screen=lv_obj_create(NULL);
     lv_scr_load(export_screen);
     lv_obj_clear_flag(export_screen,LV_OBJ_FLAG_SCROLLABLE);
@@ -521,7 +615,26 @@ static void build_ui(void){
 
 static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
     static ExitSwipe g;
-    if(exit_swipe_feed(&g,driver,data,player&&(lv_scr_act()==player||lv_scr_act()==picker)))done=1;
+    lv_obj_t *current=lv_scr_act();
+    bool on_seek=current==seek_screen;
+    bool slider_touch=false;
+    if(on_seek){
+        /* Do not steal a gesture that began in the scrubber hit area. */
+        lv_point_t p=swipe_logical_point(driver,data);
+        lv_area_t a;lv_obj_get_coords(seek_slider,&a);
+        slider_touch=seek_dragging||(!g.down&&!g.settling&&p.x>=a.x1-16&&p.x<=a.x2+16&&p.y>=a.y1-18&&p.y<=a.y2+18);
+        /* Preserve the decision for the whole original touch. */
+        if(g.down&&!g.eligible&&!g.owned)slider_touch=true;
+    }
+    music_status st=music_get_status();
+    SwipeResult result=horizontal_swipe_feed(&g,driver,data,
+        player&&(current==player||current==picker||(on_seek&&!slider_touch)),
+        current==player&&files.count&&(st==MUSIC_PLAYING||st==MUSIC_PAUSED));
+    if(result==SWIPE_LEFT){exit_swipe_restore(&g);open_seek();}
+    else if(result==SWIPE_EXIT){
+        if(on_seek){exit_swipe_restore(&g);close_seek();refresh();}
+        else done=1;
+    }
 }
 int main(void){
     signal(SIGTERM,quit);
@@ -601,6 +714,7 @@ int main(void){
         int key=music_get_key();
         if(last!=st||last_key!=key){last=st;last_key=key;refresh();}
         if(lv_scr_act()==export_screen)refresh_export();
+        if(lv_scr_act()==seek_screen)refresh_seek();
         lv_timer_handler();
         usleep(5000);
     }

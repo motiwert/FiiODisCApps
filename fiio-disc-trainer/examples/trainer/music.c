@@ -7,6 +7,7 @@
 
 #include <dlfcn.h>
 #include <errno.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -31,6 +32,7 @@ typedef struct {
     __typeof__(GetAudioMediaInfo) *info;
     __typeof__(AudioCodecOpen) *open;
     __typeof__(AudioCodecRead) *read;
+    __typeof__(AudioCodecSeek) *seek;
     __typeof__(AudioCodecClose) *close;
 } decoder_api;
 
@@ -48,6 +50,42 @@ static atomic_bool stop_requested, pause_requested;
  * Decoder prefetch and the silence used to maintain a paused PCM do not count. */
 static atomic_uint played_frames, rewind_threshold=88200;
 static atomic_int status;
+static atomic_uint position_ms,duration_ms;
+static atomic_int seek_requested=-1;
+static atomic_bool seek_supported,seek_failed;
+static unsigned source_rate=44100;
+static uint64_t source_hundredths; /* worker-owned source frames x100 */
+static bool pending_seek(void){return atomic_load(&seek_requested)>=0;}
+unsigned music_position_ms(void){
+    int pending=atomic_load(&seek_requested);
+    return pending>=0?(unsigned)pending:atomic_load(&position_ms);
+}
+unsigned music_duration_ms(void){return atomic_load(&duration_ms);}
+bool music_seek_available(void){
+    music_status st=music_get_status();
+    return (st==MUSIC_PLAYING||st==MUSIC_PAUSED)&&atomic_load(&seek_supported)&&music_duration_ms()>0;
+}
+bool music_seek_ms(unsigned position){
+    if(!music_seek_available())return false;
+    unsigned duration=music_duration_ms();
+    /* Seeking to the exact final sample is often an EOF; leave one frame. */
+    if(position>=duration)position=duration>1?duration-1:0;
+    atomic_store(&seek_failed,false);
+    atomic_store(&seek_requested,(int)position);
+    return true;
+}
+bool music_seek_failed(void){return atomic_load(&seek_failed);}
+static void set_source_clock(unsigned ms){
+    source_hundredths=(uint64_t)ms*source_rate/10;
+    atomic_store(&position_ms,ms);
+}
+static void advance_source_clock(unsigned frames,int speed){
+    source_hundredths+=(uint64_t)frames*speed;
+    uint64_t ms=source_hundredths*10/source_rate;
+    unsigned duration=atomic_load(&duration_ms);
+    if(duration&&ms>duration)ms=duration;
+    atomic_store(&position_ms,(unsigned)(ms>INT_MAX?INT_MAX:ms));
+}
 bool music_at_beginning(void){
     return atomic_load(&status)!=MUSIC_FINISHED &&
            atomic_load(&played_frames)<atomic_load(&rewind_threshold);
@@ -74,6 +112,7 @@ static bool load_decoder(decoder_api *decoder)
     decoder->info = dlsym(decoder->library, "GetAudioMediaInfo");
     decoder->open = dlsym(decoder->library, "AudioCodecOpen");
     decoder->read = dlsym(decoder->library, "AudioCodecRead");
+    decoder->seek = dlsym(decoder->library, "AudioCodecSeek");
     decoder->close = dlsym(decoder->library, "AudioCodecClose");
     return decoder->init && decoder->shutdown && decoder->info && decoder->open &&
            decoder->read && decoder->close && dlsym(decoder->library, "GetAudioMediaInfoSimple");
@@ -96,6 +135,10 @@ static void free_media_info(struct MediaInfo *info)
     free(info);
 }
 
+#include "seek_probe.h"
+static SeekCalibration calibration;
+static bool calibration_attempted;
+
 static audio_out *open_output(unsigned int rate, bool bluetooth)
 {
     audio_out *output = audio_out_open(rate,bluetooth);
@@ -108,7 +151,7 @@ static audio_out *open_output(unsigned int rate, bool bluetooth)
 // advance the position or visualization when sending silence during pause.
 static int wait_for_play(audio_out *output){
     static const int32_t silence[BLOCK_FRAMES*PCM_CHANNELS]={0};
-    while(atomic_load(&pause_requested)&&!atomic_load(&stop_requested)){
+    while(atomic_load(&pause_requested)&&!atomic_load(&stop_requested)&&!pending_seek()){
         if(audio_out_write(output,silence,BLOCK_FRAMES)!=0)return -1;
         usleep(1000);
     }
@@ -117,6 +160,7 @@ static int wait_for_play(audio_out *output){
 static int write_frames(audio_out *output, const int32_t *samples, unsigned int frames)
 {
     if(wait_for_play(output))return -1;
+    if(pending_seek())return 1;
     if (atomic_load(&stop_requested))
         return 0;
     if (audio_out_write(output, samples, frames) != 0) {
@@ -145,7 +189,7 @@ static int total_pitch(void){return 100*atomic_load(&semitones)+atomic_load(&fin
 static Shifter dsp;
 static int feed(audio_out *out,int32_t *src,int count)
 {
-    while(count&&!atomic_load(&stop_requested)){
+    while(count&&!atomic_load(&stop_requested)&&!pending_seek()){
         int take=N-dsp.used;
         if(take>count) take=count;
         memcpy(dsp.in+dsp.used,src,take*sizeof dsp.in[0]);
@@ -153,8 +197,11 @@ static int feed(audio_out *out,int32_t *src,int count)
         src+=2*take;
         count-=take;
         if(dsp.used==N){
-            render(&dsp,total_pitch(),atomic_load(&tempo));
-            if(write_frames(out,dsp.out,H)) return -1;
+            int speed=atomic_load(&tempo);
+            render(&dsp,total_pitch(),speed);
+            int written=write_frames(out,dsp.out,H);
+            if(written)return written;
+            if(!atomic_load(&stop_requested))advance_source_clock(H,speed);
         }
     }
     return 0;
@@ -163,16 +210,20 @@ static int feed(audio_out *out,int32_t *src,int count)
 static int flush_tail(audio_out *out)
 {
     int left=(dsp.used-M)*100-dsp.fraction;
-    while(left>0 && !atomic_load(&stop_requested)){
+    while(left>0 && !atomic_load(&stop_requested)&&!pending_seek()){
         memset(dsp.in+dsp.used,0,(N-dsp.used)*sizeof dsp.in[0]);
         int speed=atomic_load(&tempo);
         int count=(left+speed/2)/speed;
         if(!count) break;
         render(&dsp,total_pitch(),speed);
-        if(write_frames(out,dsp.out,count<H?count:H)) return -1;
+        unsigned frames=count<H?count:H;
+        int written=write_frames(out,dsp.out,frames);
+        if(written)return written;
+        if(!atomic_load(&stop_requested))advance_source_clock(frames,speed);
         left-=H*speed;
     }
     if(wait_for_play(out))return -1;
+    if(pending_seek())return 1;
     return atomic_load(&stop_requested) ? 0 : audio_out_drain(out);
 }
 static music_status stream_track(const decoder_api *decoder, int handle, audio_out *output)
@@ -184,6 +235,20 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
     while (!atomic_load(&stop_requested)) {
         if(wait_for_play(output))return MUSIC_OUTPUT_ERROR;
         if(atomic_load(&stop_requested))return MUSIC_STOPPED;
+        int target=atomic_exchange(&seek_requested,-1);
+        if(target>=0){
+            int result=decoder->seek?decoder->seek(handle,seek_argument(calibration,(unsigned)target,music_duration_ms())):-1;
+            if(result<0){atomic_store(&seek_failed,true);}
+            else{
+                if(audio_out_discard(output)<0)return MUSIC_OUTPUT_ERROR;
+                memset(&dsp,0,sizeof dsp);dsp.used=M;
+                set_source_clock((unsigned)target);
+                unsigned limit=atomic_load(&rewind_threshold);
+                atomic_store(&played_frames,target>=2000?limit:(unsigned)((uint64_t)target*source_rate/1000));
+                empty_reads=0;
+            }
+            continue; /* honor Pause at the new position before reading further */
+        }
         int bytes = decoder->read(handle, (char *)samples, sizeof(samples));
         // Stop may arrive while the firmware is reading, including on EOF.
         if (atomic_load(&stop_requested))
@@ -196,6 +261,8 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
             int result = flush_tail(output);
             if (atomic_load(&stop_requested))
                 return MUSIC_STOPPED;
+            if(result>0||pending_seek())continue;
+            if(result==0&&music_duration_ms())atomic_store(&position_ms,music_duration_ms());
             return result == 0 ? MUSIC_FINISHED : MUSIC_OUTPUT_ERROR;
         }
         const int frame_bytes = PCM_CHANNELS * sizeof(samples[0]);
@@ -203,8 +270,9 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
             return MUSIC_DECODE_ERROR;
         key_feed(&key_detector, samples, bytes / frame_bytes);
         atomic_store(&detected_key, key_detector.result);
-        if (feed(output, samples, bytes / frame_bytes) != 0)
-            return MUSIC_OUTPUT_ERROR;
+        int fed=feed(output,samples,bytes/frame_bytes);
+        if(fed<0)return MUSIC_OUTPUT_ERROR;
+        if(fed>0)continue;
         if (!wrote_audio)
             atomic_store(&status, MUSIC_PLAYING);
         wrote_audio = true;
@@ -215,15 +283,24 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
 
 static music_status play_track(const decoder_api *decoder, music_request *request)
 {
+    if(!calibration_attempted&&decoder->seek){
+        calibration=seek_calibrate(decoder);
+        if(!atomic_load(&stop_requested))calibration_attempted=true;
+    }
+    if(atomic_load(&stop_requested))return MUSIC_STOPPED;
     struct MediaInfo *info = NULL;
     int result = decoder->info(request->path, &info);
     int rate = result > 0 && info ? info->sampleRate : 0;
     int channels = result > 0 && info ? info->channels : 0;
+    int raw_duration = result > 0 && info ? info->duration : 0;
     free_media_info(info);
     if (rate <= 0 || (channels != 1 && channels != 2))
         return MUSIC_DECODE_ERROR;
 
     key_init(&key_detector, rate);
+    source_rate=rate;set_source_clock(0);
+    atomic_store(&duration_ms,seek_duration_ms(calibration,raw_duration));
+    atomic_store(&seek_supported,calibration.unit!=SEEK_UNVERIFIED&&decoder->seek);
     atomic_store(&rewind_threshold,(unsigned)rate*2);
     int handle = decoder->open(request->path, NULL, NULL, 0);
     if (handle < 0)
@@ -355,6 +432,9 @@ void music_stop(void)
     }
     atomic_store(&pause_requested,false);
     atomic_store(&played_frames,0);
+    atomic_store(&seek_requested,-1);
+    atomic_store(&seek_supported,false);atomic_store(&seek_failed,false);
+    atomic_store(&position_ms,0);atomic_store(&duration_ms,0);
     atomic_store(&status, MUSIC_STOPPED);
 }
 

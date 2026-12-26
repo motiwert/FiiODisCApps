@@ -2,7 +2,7 @@
 
 Practice a song in a different key or at a slower tempo. Trainer plays audio directly from your TF card and leaves the original files untouched.
 
-![Trainer playback, pitch and tempo, and fine tuning and save pages](Trainer-UI.png)
+![Trainer playback, pitch and tempo, fine tuning and save, and track position pages](Trainer-UI.png)
 
 ## Install
 
@@ -27,7 +27,13 @@ The top page has **Open**, **BT**, and the playback controls. **Play/Pause** kee
 
 Swipe up again to **Fine tuning & save**. The first row adjusts pitch by one cent at a time (±50 cents, hold to repeat, tap the value to reset). The key display includes the cents offset. Use the volume controls or Save MP3 on this page. Automatic advance is suspended during export confirmation or export.
 
-Swipe down to return. Swipe right on playback, audio controls or the file picker to close Trainer. The file picker still supports vertical dragging. Finish or cancel the export before exiting.
+Swipe down to return. Swipe right on playback, audio controls or the file picker to close Trainer. The screen moves with your finger; release after a short drag to slide back instead of exiting. The file picker still supports vertical dragging. Finish or cancel the export before exiting.
+
+## Seek within the current track
+
+While playing or paused, swipe left from the controls to open **Track position**. The slider displays source-file elapsed and total time; drag it to a new position and release to seek, or tap **−10s** / **+10s**. Play/Pause works here as well. Pitch, fine tuning and tempo remain selected. Swipe right outside the slider or tap Back to return to Trainer's control pages.
+
+The firmware SDK exposes `AudioCodecSeek` without specifying its units. Trainer checks the runtime interface once per app session using a temporary diagnostic WAV in `/tmp` (removed afterward), then uses the verified unit on the track. If the unit cannot be established or duration is unavailable, the seek controls are disabled. Some formats may seek approximately or reject a jump. This path has simulated decoder and MIPS-loader tests; the actual proprietary decoder still needs testing on DISC.
 
 ## Save a high-quality MP3
 
