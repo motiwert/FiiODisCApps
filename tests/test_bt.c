@@ -5,6 +5,7 @@ int pcm_is_ready(const struct pcm*p){abort();}
 int pcm_close(struct pcm*p){abort();}
 int pcm_get_file_descriptor(const struct pcm*p){abort();}
 int pcm_stop(struct pcm*p){abort();}
+int pcm_prepare(struct pcm*p){abort();}
 const char *pcm_get_error(const struct pcm*p){abort();}
 int pcm_writei(struct pcm*p,const void*b,unsigned n){abort();}
 static int expected,received;

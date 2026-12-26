@@ -33,6 +33,8 @@ Swipe down to return. Swipe right on playback, audio controls or the file picker
 
 While playing or paused, swipe left from the controls to open **Track position**. The slider displays source-file elapsed and total time; drag it to a new position and release to seek, or tap **−10s** / **+10s**. Play/Pause works here as well. Pitch, fine tuning and tempo remain selected. Swipe right outside the slider or tap Back to return to Trainer's control pages.
 
+Wired playback reopens the PCM output after a successful seek to discard old audio and recover cleanly. Trainer advances the playback clock only after confirmed frame writes, with a real-time pacing safeguard; a stalled output reports an error instead of silently fast-forwarding.
+
 The firmware SDK exposes `AudioCodecSeek` without specifying its units. Trainer checks the runtime interface once per app session using a temporary diagnostic WAV in `/tmp` (removed afterward), then uses the verified unit on the track. If the unit cannot be established or duration is unavailable, the seek controls are disabled. Some formats may seek approximately or reject a jump. This path has simulated decoder and MIPS-loader tests; the actual proprietary decoder still needs testing on DISC.
 
 ## Save a high-quality MP3

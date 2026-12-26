@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "disc_hw.h"
@@ -20,6 +21,9 @@
 #define BT_LATENCY_US 150000
 #define BT_WRITE_RETRIES 60
 #define BT_WRITE_DELAY_US 5000
+#define LOCAL_WRITE_RETRIES 60
+#define LOCAL_WRITE_DELAY_US 5000
+#define LOCAL_BUFFER_NS 80000000ULL
 
 // libasound 只作为设备上的运行时依赖存在，SDK 里没有头文件和链接库。
 // 这里按 C ABI 声明用到的几个接口，应用不必新增构建依赖。
@@ -48,6 +52,7 @@ struct audio_out {
     unsigned int rate;
     unsigned int version;
     struct pcm *local;
+    uint64_t local_deadline_ns;
     void *remote;
 };
 
@@ -135,7 +140,7 @@ static struct pcm *open_local(unsigned int rate)
         .start_threshold = 1,
     };
     struct pcm *pcm = pcm_open(local_card, local_device, PCM_OUT, &config);
-    if (pcm && pcm_is_ready(pcm)) {
+    if (pcm && pcm_is_ready(pcm) && pcm_prepare(pcm) == 0) {
         fprintf(stderr, "Audio output: hw:%u,%u\n", local_card, local_device);
         return pcm;
     }
@@ -146,19 +151,65 @@ static struct pcm *open_local(unsigned int rate)
     return NULL;
 }
 
+/* Keep software playback no more than one configured PCM buffer ahead of
+ * wall time, even if the driver unexpectedly accepts frames without blocking.
+ * Normally the driver's blocking write does all the pacing. */
+static void pace_local(audio_out *out, unsigned int count)
+{
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return;
+    uint64_t ns = (uint64_t)now.tv_sec * 1000000000ULL + now.tv_nsec;
+    if (out->local_deadline_ns < ns)
+        out->local_deadline_ns = ns;
+    out->local_deadline_ns += (uint64_t)count * 1000000000ULL / out->rate;
+    if (out->local_deadline_ns > ns + LOCAL_BUFFER_NS) {
+        uint64_t delay = out->local_deadline_ns - ns - LOCAL_BUFFER_NS;
+        struct timespec wait = { .tv_sec = delay / 1000000000ULL,
+                                 .tv_nsec = delay % 1000000000ULL };
+        while (nanosleep(&wait, &wait) < 0 && errno == EINTR) {}
+    }
+}
+
 static int write_local(audio_out *out, const int32_t *frames, unsigned int count)
 {
+    if (!out->local)
+        return -1;
+    int fd = pcm_get_file_descriptor(out->local);
+    unsigned int retries = 0;
     while (count) {
-        int written = pcm_writei(out->local, frames, count);
-        if (written < 0) {
-            fprintf(stderr, "PCM write failed: %s\n", pcm_get_error(out->local));
+        if (out->version != audio_out_route_version())
             return -1;
+        /* The SDK's tinyalsa 1.1.1 can return 0 after its first write
+         * (also after XRUN recovery), regardless of xfer.result. Its
+         * subsequent writes return an actual frame count. Use the ALSA
+         * kernel ABI directly so zero is never mistaken for a full block. */
+        struct snd_xferi xfer = { .buf = (void *)frames, .frames = count };
+        int result = ioctl(fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &xfer);
+        long written = result < 0 ? -errno : xfer.result;
+        if (written <= 0) {
+            if (retries++ >= LOCAL_WRITE_RETRIES) {
+                fprintf(stderr, "Wired PCM made no progress\n");
+                return -1;
+            }
+            if (written == -EPIPE || written == -ESTRPIPE) {
+                /* tinyalsa's cached prepared flag isn't updated by raw
+                 * writes. Recover directly at the kernel PCM layer. */
+                if (ioctl(fd, SNDRV_PCM_IOCTL_PREPARE, 0) < 0) {
+                    perror("Recover wired PCM");
+                    return -1;
+                }
+            } else if (written != 0 && written != -EAGAIN && written != -EINTR) {
+                fprintf(stderr, "Wired PCM write: %s\n", strerror((int)-written));
+                return -1;
+            }
+            usleep(LOCAL_WRITE_DELAY_US);
+            continue;
         }
-        // tinyalsa 1.1.1 在首次阻塞写成功后返回 0，此时整块已经交给内核。
-        if (written == 0)
-            return 0;
-        if ((unsigned int)written > count)
+        if ((unsigned long)written > count)
             return -1;
+        retries = 0;
+        pace_local(out, (unsigned int)written);
         frames += written * CHANNELS;
         count -= (unsigned int)written;
     }
@@ -197,6 +248,8 @@ static int write_bluetooth(audio_out *out, const int32_t *frames, unsigned int c
 
 static int drain_local(audio_out *out)
 {
+    if (!out->local)
+        return -1;
     int result;
     do {
         result = ioctl(pcm_get_file_descriptor(out->local), SNDRV_PCM_IOCTL_DRAIN);
@@ -335,8 +388,15 @@ int audio_out_drain(audio_out *out)
 int audio_out_discard(audio_out *out){
     if(!out||out->version!=audio_out_route_version())return -1;
     if(!out->bluetooth){
-        if(pcm_stop(out->local)<0)return -1;
-        return pcm_prepare(out->local);
+        if (!out->local) return -1;
+        /* Do not reuse a stopped PCM with stale driver/library state. */
+        ioctl(pcm_get_file_descriptor(out->local), SNDRV_PCM_IOCTL_DROP, 0);
+        pcm_close(out->local);
+        out->local = NULL;
+        out->local_deadline_ns = 0;
+        if (out->version != audio_out_route_version()) return -1;
+        out->local = open_local(out->rate);
+        return out->local && out->version == audio_out_route_version() ? 0 : -1;
     }
     if(!alsa.pcm_prepare||alsa.pcm_drop(out->remote)<0)return -1;
     return alsa.pcm_prepare(out->remote);
@@ -350,7 +410,8 @@ void audio_out_close(audio_out *out)
         // 丢弃还没编码的帧，避免退出流程被 A2DP 缓冲拖住。
         alsa.pcm_drop(out->remote);
         alsa.pcm_close(out->remote);
-    } else {
+    } else if (out->local) {
+        ioctl(pcm_get_file_descriptor(out->local), SNDRV_PCM_IOCTL_DROP, 0);
         pcm_close(out->local);
     }
     free(out);
