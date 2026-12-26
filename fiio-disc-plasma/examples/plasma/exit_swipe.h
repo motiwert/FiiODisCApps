@@ -1,6 +1,6 @@
 #ifndef DISC_EXIT_SWIPE_H
 #define DISC_EXIT_SWIPE_H
-/* Detect a deliberate horizontal left swipe in logical display coordinates.
+/* Detect a deliberate horizontal right swipe in logical display coordinates.
  * LVGL receives raw (unrotated) coordinates from evdev; the DISC uses ROT_180.
  * On release, suppress the ordinary click so this cannot activate a button.
  * Callers opt out on playing surfaces, destructive dialogs or active writes. */
@@ -29,10 +29,10 @@ static inline bool exit_swipe_feed(ExitSwipe *g,lv_indev_drv_t *driver,
     }
     if(!g->down)return false;
     if(!allowed||screen!=g->screen||p.y-g->origin.y>42||
-       g->origin.y-p.y>42||p.x-g->origin.x>32)g->eligible=false;
+       g->origin.y-p.y>42||g->origin.x-p.x>32)g->eligible=false;
     if(pressed)return false;
     g->down=false;
-    bool exit=g->eligible&&g->origin.x-p.x>=100;
+    bool exit=g->eligible&&p.x-g->origin.x>=100;
     g->eligible=false;
     if(exit)lv_indev_wait_release(lv_indev_get_act());
     return exit;

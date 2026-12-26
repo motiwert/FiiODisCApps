@@ -43,8 +43,20 @@ typedef struct {
 
 static pthread_t worker;
 static bool worker_started;
-static atomic_bool stop_requested;
+static atomic_bool stop_requested, pause_requested;
+/* Count only real audio handed to the output, saturated at two seconds.
+ * Decoder prefetch and the silence used to maintain a paused PCM do not count. */
+static atomic_uint played_frames, rewind_threshold=88200;
 static atomic_int status;
+bool music_at_beginning(void){
+    return atomic_load(&status)!=MUSIC_FINISHED &&
+           atomic_load(&played_frames)<atomic_load(&rewind_threshold);
+}
+void music_pause(bool pause){
+    music_status st=atomic_load(&status);
+    if(st==MUSIC_OPENING||st==MUSIC_PLAYING)atomic_store(&pause_requested,pause);
+}
+
 static atomic_uint export_progress_word;
 static atomic_int export_result;
 static atomic_uint attenuation = 72;   // DAC 默认衰减，等待应用写入当前音量
@@ -92,14 +104,27 @@ static audio_out *open_output(unsigned int rate, bool bluetooth)
     return output;
 }
 
+// Preserve decoder/DSP position and keep the audio transport ready. Do not
+// advance the position or visualization when sending silence during pause.
+static int wait_for_play(audio_out *output){
+    static const int32_t silence[BLOCK_FRAMES*PCM_CHANNELS]={0};
+    while(atomic_load(&pause_requested)&&!atomic_load(&stop_requested)){
+        if(audio_out_write(output,silence,BLOCK_FRAMES)!=0)return -1;
+        usleep(1000);
+    }
+    return 0;
+}
 static int write_frames(audio_out *output, const int32_t *samples, unsigned int frames)
 {
+    if(wait_for_play(output))return -1;
     if (atomic_load(&stop_requested))
         return 0;
     if (audio_out_write(output, samples, frames) != 0) {
         fprintf(stderr, "Write music PCM failed\n");
         return -1;
     }
+    unsigned position=atomic_load(&played_frames),limit=atomic_load(&rewind_threshold);
+    if(position<limit)atomic_store(&played_frames,frames>=limit-position?limit:position+frames);
     return 0;
 }
 
@@ -109,16 +134,18 @@ static KeyDetector key_detector={.result=KEY_UNKNOWN,.candidate=KEY_UNKNOWN};
 static atomic_int detected_key = KEY_UNKNOWN;
 int music_get_key(void){return atomic_load(&detected_key);}
 void music_clear_key(void){atomic_store(&detected_key, KEY_UNKNOWN);}
-static atomic_int semitones;
+static atomic_int semitones,fine_cents;
 static atomic_int tempo=100;
 void set_speed(int percent){
     atomic_store(&tempo,percent<TRAINER_SPEED_MIN?TRAINER_SPEED_MIN:percent>TRAINER_SPEED_MAX?TRAINER_SPEED_MAX:percent);
 }
 void set_pitch(int n){atomic_store(&semitones,n<TRAINER_PITCH_MIN?TRAINER_PITCH_MIN:n>TRAINER_PITCH_MAX?TRAINER_PITCH_MAX:n);}
+void set_fine_pitch(int n){atomic_store(&fine_cents,n<TRAINER_FINE_MIN?TRAINER_FINE_MIN:n>TRAINER_FINE_MAX?TRAINER_FINE_MAX:n);}
+static int total_pitch(void){return 100*atomic_load(&semitones)+atomic_load(&fine_cents);}
 static Shifter dsp;
 static int feed(audio_out *out,int32_t *src,int count)
 {
-    while(count){
+    while(count&&!atomic_load(&stop_requested)){
         int take=N-dsp.used;
         if(take>count) take=count;
         memcpy(dsp.in+dsp.used,src,take*sizeof dsp.in[0]);
@@ -126,7 +153,7 @@ static int feed(audio_out *out,int32_t *src,int count)
         src+=2*take;
         count-=take;
         if(dsp.used==N){
-            render(&dsp,atomic_load(&semitones),atomic_load(&tempo));
+            render(&dsp,total_pitch(),atomic_load(&tempo));
             if(write_frames(out,dsp.out,H)) return -1;
         }
     }
@@ -141,10 +168,11 @@ static int flush_tail(audio_out *out)
         int speed=atomic_load(&tempo);
         int count=(left+speed/2)/speed;
         if(!count) break;
-        render(&dsp,atomic_load(&semitones),speed);
+        render(&dsp,total_pitch(),speed);
         if(write_frames(out,dsp.out,count<H?count:H)) return -1;
         left-=H*speed;
     }
+    if(wait_for_play(out))return -1;
     return atomic_load(&stop_requested) ? 0 : audio_out_drain(out);
 }
 static music_status stream_track(const decoder_api *decoder, int handle, audio_out *output)
@@ -154,6 +182,8 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
     unsigned int empty_reads = 0;
     bool wrote_audio = false;
     while (!atomic_load(&stop_requested)) {
+        if(wait_for_play(output))return MUSIC_OUTPUT_ERROR;
+        if(atomic_load(&stop_requested))return MUSIC_STOPPED;
         int bytes = decoder->read(handle, (char *)samples, sizeof(samples));
         // Stop may arrive while the firmware is reading, including on EOF.
         if (atomic_load(&stop_requested))
@@ -162,7 +192,7 @@ static music_status stream_track(const decoder_api *decoder, int handle, audio_o
             usleep(5000);
             continue;
         }
-        if (bytes == DECODE_EOF && wrote_audio) {
+        if ((bytes == DECODE_EOF || bytes == 0) && wrote_audio) {
             int result = flush_tail(output);
             if (atomic_load(&stop_requested))
                 return MUSIC_STOPPED;
@@ -194,6 +224,7 @@ static music_status play_track(const decoder_api *decoder, music_request *reques
         return MUSIC_DECODE_ERROR;
 
     key_init(&key_detector, rate);
+    atomic_store(&rewind_threshold,(unsigned)rate*2);
     int handle = decoder->open(request->path, NULL, NULL, 0);
     if (handle < 0)
         return MUSIC_DECODE_ERROR;
@@ -322,12 +353,15 @@ void music_stop(void)
         pthread_join(worker, NULL);
         worker_started = false;
     }
+    atomic_store(&pause_requested,false);
+    atomic_store(&played_frames,0);
     atomic_store(&status, MUSIC_STOPPED);
 }
 
 music_status music_get_status(void)
 {
-    return atomic_load(&status);
+    music_status st=atomic_load(&status);
+    return (st==MUSIC_OPENING||st==MUSIC_PLAYING)&&atomic_load(&pause_requested)?MUSIC_PAUSED:st;
 }
 
 void music_set_attenuation(unsigned int value)

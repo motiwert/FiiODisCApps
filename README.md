@@ -26,7 +26,7 @@ To update, exit the app, copy the new files over the same folder and reinstall f
 
 ## Larger touch controls
 
-Swipe up or down to move between full-screen control pages. Trainer has separate playback, pitch/tempo and audio-output pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages. **Swipe left on the app controls to exit**: Theremin requires Settings, and Visualizations requires visible controls so playing/Plasma gestures remain available. Finish or cancel an active file edit, export or recording before exiting.
+Swipe up or down to move between full-screen control pages. Trainer has separate playback/Bluetooth, pitch/tempo and fine-tuning/save pages. Toolbox separates tools, note selection, diagrams and options. Visualizations uses swipeable playback/audio controls, Recorder has a swipeable home and headset list, and Files retains its vertically draggable list with larger actions. Theremin has separate swipeable settings so playing gestures never change pages. **Swipe right on the app controls to exit**: Theremin requires Settings, and Visualizations requires visible controls so playing/Plasma gestures remain available. Finish or cancel an active file edit, export or recording before exiting.
 
 ## Theremin
 
@@ -40,14 +40,14 @@ Start near the bottom of the pad. Slide right to raise pitch and up to increase 
 
 ![Trainer pitch and speed controls and Hebrew file browser](fiio-disc-trainer/Trainer-UI.png)
 
-To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Swipe to **Pitch & tempo**, then tap **Save MP3** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
+To practice a song in A minor in **B minor at three-quarter speed**, set **Pitch** to **+2** and **Speed** to **75%**. The original file stays unchanged. Swipe up twice to **Fine tuning & save**, then tap **Save MP3** to render both settings to a new MP3 in the same folder, e.g. `kuku+2x75%.mp3`.
 
-- Adjust pitch from −12 to +12 semitones (one octave each way) and speed from 25% to 400% (0.25×–4×) in 5% steps.
+- Adjust pitch from −12 to +12 semitones (one octave each way) and speed from 25% to 400% (0.25×–4×) in 5% steps. Fine-tune pitch by ±50 cents in one-cent steps; +2 semitones and +25 cents exports as `kuku+2.25x75%.mp3` at 75% speed.
 - Hold either adjustment button to repeat. Tap the displayed value to reset that control.
 - Large changes can introduce audible artifacts, especially on vocals and percussion.
-- Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key on both the playback and pitch pages, updating as you change pitch. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.
+- Trainer estimates the original major/minor key from decoded audio while playing, then displays the transposed key on all three pages, updating as you change pitch. Allow several seconds; short, ambiguous or modulating tracks may produce no estimate or an incorrect estimate.
 
-Trainer and Visualizations have an **Auto next: ON/OFF** switch on the audio-output page. It is off when the app starts; when enabled, natural completion advances to the next recognized audio file in the current folder, stopping at the end. Manual Stop and errors do not advance.
+Trainer and Visualizations have an **Auto next: ON/OFF** switch (middle page in Trainer, audio page in Visualizations). It is off when the app starts; when enabled, natural completion starts playing the next recognized audio file in the current folder, stopping at the end. Pausing and errors do not advance. Play/Pause resumes from the same position. Previous restarts the current file, or goes to the preceding file if within its first two seconds; Next selects the following audio file. Both continue playing if playback was active.
 
 ## Musician's Toolbox
 
@@ -89,12 +89,12 @@ Recorder writes WAV files to **Recordings** on the card. The mic still uses the 
 
 ## Music and Bluetooth
 
-Trainer and Visualizations play directly from your card. Tap **Open track** or **Open music** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
+Trainer and Visualizations play directly from your card. Tap **Open** or **Open music** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
 
 The DISC closes the stock Bluetooth connection when a third-party app starts. Trainer, Visualizations, Theremin and Toolbox can connect to headphones or speakers using A2DP with SBC.
 
 1. Lower the receiver volume and put the device in pairing mode.
-2. Swipe to the audio page (in Theremin first tap **Settings**, in Toolbox swipe up from Home), then tap **Bluetooth**. Opening this screen stops audio.
+2. In Trainer, tap **BT** on the top page. In the other playback apps, swipe to the audio page (in Theremin first tap **Settings**, in Toolbox swipe up from Home), then tap **Bluetooth**. Opening this screen stops audio.
 3. Select your receiver, wait for **Connected**, then tap **Back** with Bluetooth switched on.
 4. Check for the Bluetooth indicator before playing. Use wired headphones for lower latency on Theremin and the Toolbox metronome.
 

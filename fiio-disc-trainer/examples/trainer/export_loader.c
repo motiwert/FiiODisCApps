@@ -6,7 +6,7 @@
 int hq_export_mp3(const char *source,int rate,int pitch,int tempo,hq_reader reader,hq_cancel cancel,hq_progress progress,void *context){
     void *lib=dlopen("libtrainerhq.so",RTLD_NOW|RTLD_LOCAL);
     if(!lib){fprintf(stderr,"HQ engine: %s\n",dlerror());return HQ_ENGINE;}
-    int (*render)(const char *,int,int,int,hq_reader,hq_cancel,hq_progress,void *)=dlsym(lib,"hq_render_mp3");
+    int (*render)(const char *,int,int,int,hq_reader,hq_cancel,hq_progress,void *)=dlsym(lib,"hq_render_mp3_cents");
     int result=render?render(source,rate,pitch,tempo,reader,cancel,progress,context):HQ_ENGINE;
     dlclose(lib);
     return result;

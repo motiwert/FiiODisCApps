@@ -13,7 +13,7 @@ static void measure(double freq,int pitch,int speed){
                 .4*sin(2*M_PI*t*220)+.3*sin(2*M_PI*t*329.63)+.12*sin(2*M_PI*t*554.37)+.18*exp(-80*fmod(t,.25))*sin(t*40000);
             s.in[s.used][0]=s.in[s.used][1]=x*1e9;s.used++;
         }
-        render(&s,pitch,speed);
+        render(&s,pitch*100,speed);
         if(block>4)for(int i=0;i<H;i++){
             double x=s.out[i*2]/1e9;rms+=x*x;
         }

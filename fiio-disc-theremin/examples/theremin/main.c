@@ -282,11 +282,11 @@ static void build_ui(void){
     plus=lv_obj_get_parent(button(LV_SYMBOL_PLUS,107,-35,65,HIGHER));
     timbre=button("Classic",0,38,230,MODE);
     button("Play pad",0,92,166,PAD);
-    swipe_hint(control_parent,"Up: audio / Left: exit",0xb3cadb);
+    swipe_hint(control_parent,"Up: audio / Right: exit",0xb3cadb);
     control_parent=swipe_panel(settings_deck,1);
     label(control_parent,"Audio settings",0,-130,20,0x69f0d3);
     btkey=lv_obj_get_parent(button("Bluetooth",0,-66,230,BLUETOOTH));
-    label(control_parent,"Swipe left to exit",0,5,20,0xb3cadb);
+    label(control_parent,"Swipe right to exit",0,5,20,0xb3cadb);
     button("Play pad",0,79,180,PAD);
     swipe_hint(control_parent,"Swipe down: sound",0xb3cadb);
     control_parent=NULL;

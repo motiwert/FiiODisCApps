@@ -2,6 +2,7 @@
 #define WOODEN_FISH_MUSIC_H
 
 #include "disc_hw.h"
+#include <stdbool.h>
 #include <stddef.h>
 
 typedef enum {
@@ -16,12 +17,16 @@ typedef enum {
     MUSIC_EXPORTED,
     MUSIC_EXPORT_FAILED,
     MUSIC_EXPORT_CANCELLED,
+    MUSIC_PAUSED,
 } music_status;
 
 void set_speed(int percent);
 void set_pitch(int n);
+void set_fine_pitch(int cents);
 int music_play(disc_hw_audio *audio, const char *path);
 void music_stop(void);
+void music_pause(bool pause);
+bool music_at_beginning(void);
 void music_set_attenuation(unsigned int value);
 music_status music_get_status(void);
 /* 0..11 major, 12..23 minor, -1 unknown. */

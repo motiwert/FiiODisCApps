@@ -81,7 +81,7 @@ struct Render {
     bool started=false;
     Render(FILE *f,int rate,int pitch,int speed):raw(f),tempo(speed){
         shifter.presetDefault(2,rate);
-        shifter.setTransposeSemitones((float)pitch);
+        shifter.setTransposeSemitones(pitch/100.f);
         latency=shifter.inputLatency();skip=shifter.outputLatency();
         for(auto& b:initial)b.reserve(latency);
         for(auto& b:input)b.resize(BLOCK);
@@ -148,7 +148,7 @@ struct Render {
 };
 bool valid_rate(int rate){for(int r:{8000,11025,12000,16000,22050,24000,32000,44100,48000})if(r==rate)return true;return false;}
 }
-extern "C" int hq_render_mp3(const char *source,int rate,int pitch,int tempo,hq_reader reader,hq_cancel cancel,hq_progress progress,void *context){
+extern "C" int hq_render_mp3_cents(const char *source,int rate,int pitch,int tempo,hq_reader reader,hq_cancel cancel,hq_progress progress,void *context){
     if(!reader||!cancel||!progress)return HQ_INVALID;
     if(!valid_rate(rate))return HQ_RATE;
     char dest[4096];

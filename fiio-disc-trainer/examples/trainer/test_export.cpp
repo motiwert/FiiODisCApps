@@ -31,34 +31,43 @@ static void no_temp(){
     closedir(d);
 }
 int main(){
-    char name[256];assert(hq_export_path("Music/kuku.mp3",2,75,name,sizeof name)==HQ_OK);
+    char name[256];assert(hq_export_path("Music/kuku.mp3",200,75,name,sizeof name)==HQ_OK);
     assert(!std::strcmp(name,"Music/kuku+2x75%.mp3"));
-    assert(hq_export_path("Music/.hidden",-2,125,name,sizeof name)==HQ_OK&&!std::strcmp(name,"Music/.hidden-2x125%.mp3"));
-    assert(hq_export_path("Music/a.mp3",2,75,name,4)==HQ_INVALID);
+    assert(hq_export_path("Music/.hidden",-200,125,name,sizeof name)==HQ_OK&&!std::strcmp(name,"Music/.hidden-2x125%.mp3"));
+    assert(hq_export_path("Music/a.mp3",200,75,name,4)==HQ_INVALID);
     for(int pitch:{-12,12})for(int tempo:{25,400}){
-        assert(hq_export_path("Music/kuku.mp3",pitch,tempo,name,sizeof name)==HQ_OK);
+        assert(hq_export_path("Music/kuku.mp3",pitch*100,tempo,name,sizeof name)==HQ_OK);
         char expected[256];std::snprintf(expected,sizeof expected,"Music/kuku%+dx%d%%.mp3",pitch,tempo);
         assert(!std::strcmp(name,expected));
     }
-    assert(hq_export_path("Music/kuku.mp3",-13,100,name,sizeof name)==HQ_INVALID);
-    assert(hq_export_path("Music/kuku.mp3",13,100,name,sizeof name)==HQ_INVALID);
+    assert(hq_export_path("Music/kuku.mp3",-1251,100,name,sizeof name)==HQ_INVALID);
+    assert(hq_export_path("Music/kuku.mp3",1251,100,name,sizeof name)==HQ_INVALID);
     assert(hq_export_path("Music/kuku.mp3",0,24,name,sizeof name)==HQ_INVALID);
     assert(hq_export_path("Music/kuku.mp3",0,401,name,sizeof name)==HQ_INVALID);
     FILE *source=fopen("kuku.mp3","wb");assert(source);fputs("original",source);fclose(source);
-    Input in;assert(hq_export_mp3("kuku.mp3",44100,2,75,read_tone,cancel,progress,&in)==HQ_OK);
+    Input in;assert(hq_export_mp3("kuku.mp3",44100,200,75,read_tone,cancel,progress,&in)==HQ_OK);
     assert(access("kuku+2x75%.mp3",F_OK)==0);no_temp();
-    Input repeat;assert(hq_export_mp3("kuku.mp3",44100,2,75,read_tone,cancel,progress,&repeat)==HQ_EXISTS);
+    Input repeat;assert(hq_export_mp3("kuku.mp3",44100,200,75,read_tone,cancel,progress,&repeat)==HQ_EXISTS);
     assert(!repeat.pos);
-    Input f;f.fail=true;assert(hq_export_mp3("kuku.mp3",44100,-2,100,read_tone,cancel,progress,&f)==HQ_DECODE);
+    Input f;f.fail=true;assert(hq_export_mp3("kuku.mp3",44100,-200,100,read_tone,cancel,progress,&f)==HQ_DECODE);
     no_temp();assert(access("kuku-2x100%.mp3",F_OK)!=0);
-    Input cancelled;cancelled.cancel=true;assert(hq_export_mp3("kuku.mp3",44100,3,100,read_tone,cancel,progress,&cancelled)==HQ_CANCELLED);
+    Input cancelled;cancelled.cancel=true;assert(hq_export_mp3("kuku.mp3",44100,300,100,read_tone,cancel,progress,&cancelled)==HQ_CANCELLED);
     no_temp();
     source=fopen("kuku.mp3","rb");char content[16]={0};assert(fread(content,1,sizeof content,source)==8);fclose(source);assert(!strcmp(content,"original"));
-    Input short_input;short_input.total=111;assert(hq_export_mp3("kuku.mp3",44100,-1,100,read_tone,cancel,progress,&short_input)==HQ_OK);no_temp();
+    Input short_input;short_input.total=111;assert(hq_export_mp3("kuku.mp3",44100,-100,100,read_tone,cancel,progress,&short_input)==HQ_OK);no_temp();
     for(int pitch:{-12,12})for(int tempo:{25,400}){
         Input extreme;
-        assert(hq_export_mp3("kuku.mp3",44100,pitch,tempo,read_tone,cancel,progress,&extreme)==HQ_OK);
-        assert(hq_export_path("kuku.mp3",pitch,tempo,name,sizeof name)==HQ_OK);
+        assert(hq_export_mp3("kuku.mp3",44100,pitch*100,tempo,read_tone,cancel,progress,&extreme)==HQ_OK);
+        assert(hq_export_path("kuku.mp3",pitch*100,tempo,name,sizeof name)==HQ_OK);
+        assert(access(name,F_OK)==0);no_temp();
+    }
+    assert(hq_export_path("Music/kuku.mp3",225,75,name,sizeof name)==HQ_OK&&!strcmp(name,"Music/kuku+2.25x75%.mp3"));
+    assert(hq_export_path("Music/kuku.mp3",-25,100,name,sizeof name)==HQ_OK&&!strcmp(name,"Music/kuku-0.25x100%.mp3"));
+    for(int cents:{225,-25,1250,-1250}){
+        int speed=cents==225?75:cents==-25?100:cents>0?400:25;
+        Input fine;
+        assert(hq_export_mp3("kuku.mp3",44100,cents,speed,read_tone,cancel,progress,&fine)==HQ_OK);
+        assert(hq_export_path("kuku.mp3",cents,speed,name,sizeof name)==HQ_OK);
         assert(access(name,F_OK)==0);no_temp();
     }
     puts("HQ MP3: naming, real encoding, duration inputs, no overwrite, cancel, decoder failure and short input passed");

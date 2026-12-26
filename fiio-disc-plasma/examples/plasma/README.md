@@ -2,9 +2,9 @@
 
 Copy apps/plasma from Visualizations-TF.zip to the card root under apps. On third-party app firmware, open apps/plasma/app.json in File Browser and confirm. This replaces the previous Plasma installation and retains its internal folder.
 
-Tap Open to browse the TF card. Choose a track to start playback. Start with headphones off your ears and check volume. Previous and next select an adjacent file and stop playback. Tap Play to start it. Stop resets playback to the beginning.
+Tap Open to browse the TF card. Choose a track to start playback. Start with headphones off your ears and check volume. Play/Pause resumes at the same position. Previous restarts the track, or selects the prior audio file if within the first two seconds. Next selects the following audio file. Both continue playing if playback was active.
 
-Tap the view name to select Plasma, Spectrogram, Spectrum analyzer or Oscilloscope without changing playback. Drag on the globe to gather electric filaments under your finger, even in silence. Hold or drag to hide the controls, or wait about 3.4 seconds during playback. A quick tap on the globe toggles the controls. Tap Exit to return to the stock interface.
+Tap the view name to select Plasma, Spectrogram, Spectrum analyzer or Oscilloscope without changing playback. Drag on the globe to gather electric filaments under your finger, even in silence. Hold or drag to hide the controls, or wait about 3.4 seconds during playback. A quick tap on the globe toggles the controls. Swipe right on the controls to return to the stock interface.
 
 Bass expands the central electrode and brightens the arcs. High frequencies increase their movement and fine detail. Visualizations analyzes its own decoded stereo PCM before DAC volume adjustment. The firmware suspends the stock player while an app runs. Audio formats depend on the firmware decoder. The display contains flickering light. Avoid use if sensitive to flashing visuals.
 

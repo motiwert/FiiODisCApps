@@ -5,9 +5,9 @@ import sys
 
 for filename in sys.argv[1:]:
     import re
-    match = re.search(r"([+-]\d+)x(\d+)%\.mp3$", filename)
+    match = re.search(r"([+-]\d+(?:\.\d+)?)x(\d+)%\.mp3$", filename)
     assert match, filename
-    pitch, tempo = map(int, match.groups())
+    pitch, tempo = float(match[1]), int(match[2])
     samples = array.array("f")
     samples.frombytes(subprocess.check_output(
         ["ffmpeg", "-v", "error", "-i", filename, "-f", "f32le", "-acodec", "pcm_f32le", "-"]))

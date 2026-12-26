@@ -7,7 +7,7 @@
 
 // Stereo WSOLA with a shared alignment and a polyphase resampler.
 /* Keep the search lookbehind even after a maximum-speed input hop.
- * At +12 semitones the longest grain reads roughly 2*(H+OVERLAP)
+ * At +12.5 semitones the longest grain reads less than 2.1*(H+OVERLAP)
  * source frames, in addition to its search offset and FIR margin. */
 enum { H=1024, M=512, N=H*TRAINER_SPEED_MAX/100+2*M, TAPS=24, PHASES=128, OVERLAP=512 };
 typedef struct {
@@ -19,7 +19,7 @@ typedef struct {
 } Shifter;
 
 static void prepare(Shifter *s,int pitch){
-    double ratio=pow(2.,pitch/12.);
+    double ratio=pow(2.,pitch/1200.);
     s->step=lround(ratio*65536.);
     s->cached=pitch;
     if(!s->started)for(int i=0;i<OVERLAP;i++)

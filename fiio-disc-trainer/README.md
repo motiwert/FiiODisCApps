@@ -2,7 +2,7 @@
 
 Practice a song in a different key or at a slower tempo. Trainer plays audio directly from your TF card and leaves the original files untouched.
 
-![Trainer playback, pitch and tempo, and audio output pages](Trainer-UI.png)
+![Trainer playback, pitch and tempo, and fine tuning and save pages](Trainer-UI.png)
 
 ## Install
 
@@ -14,26 +14,30 @@ Bluetooth routing was tested with simulated audio devices. Pairing and playback 
 
 ## Practice
 
-1. Tap **Open track** and select an audio file. The browser supports Hebrew filenames. **Show all** reveals other extensions. Playback depends on the firmware decoder.
+1. Tap **Open** and select an audio file. The browser supports Hebrew filenames. **Show all** reveals other extensions. Playback depends on the firmware decoder.
 2. Swipe up to **Pitch & tempo**. Adjust **Pitch** by up to twelve semitones (one octave) in either direction. For A minor to B minor use **+2**.
 3. Set **Speed** between 25% and 400% (0.25×–4×) in 5% increments. Try **75%** to practice a difficult passage.
 4. Hold a plus or minus button to repeat. Tap the value to reset that row.
-5. The original and transposed key are shown on the pitch page itself, as well as on playback. For example, `Am > Bm` at +2. The estimate updates during playback and the transposition updates immediately. At ±12 semitones the key name remains the same because the pitch moves by one full octave. Very large pitch or speed changes can introduce audible artifacts, particularly in real-time playback.
+5. The original and transposed key are shown on the pitch page itself, as well as on playback and fine tuning. For example, `Am > Bm` at +2. The estimate updates during playback and the transposition updates immediately. At ±12 semitones the key name remains the same because the pitch moves by one full octave. Very large pitch or speed changes can introduce audible artifacts, particularly in real-time playback.
 
 
-Swipe up again from Pitch & tempo to adjust volume, connect Bluetooth or toggle **Auto next**. Auto next starts off for each session. Turn it on to play consecutive recognized audio files in the current folder; it stops at the end, on manual Stop or on a playback error. Pitch and speed remain selected as the next track starts. The new key is estimated separately. Automatic advance is suspended during export confirmation or export.
+The top page has **Open**, **BT**, and the playback controls. **Play/Pause** keeps the current position when paused. Previous restarts the current track, or selects its predecessor if within the first two seconds of playback. Next selects the following recognized audio file. Both arrows continue playback if it was active; if paused or stopped, press Play to start the selected file.
 
-Swipe down to return. Swipe left on playback, audio controls or the file picker to close Trainer. The file picker still supports vertical dragging. Finish or cancel the export before exiting.
+**Auto next** is on the middle page (off by default). When enabled, reaching the end of a track starts the next recognized audio file automatically until the end of the folder. Pause and playback errors do not advance. Pitch, cents and speed remain selected, and the key is estimated separately for each track.
+
+Swipe up again to **Fine tuning & save**. The first row adjusts pitch by one cent at a time (±50 cents, hold to repeat, tap the value to reset). The key display includes the cents offset. Use the volume controls or Save MP3 on this page. Automatic advance is suspended during export confirmation or export.
+
+Swipe down to return. Swipe right on playback, audio controls or the file picker to close Trainer. The file picker still supports vertical dragging. Finish or cancel the export before exiting.
 
 ## Save a high-quality MP3
 
-On the **Pitch & tempo** page, tap **Save MP3**, check the filename and pitch/tempo, then tap **Save** again. For `kuku.mp3` at +2 semitones and 75%, the new file is `kuku+2x75%.mp3` in the same directory. The original is never overwritten; an existing export with that name is not replaced. Other decoded audio inputs can also be exported as MP3.
+On the **Fine tuning & save** page, tap **Save MP3**, check the filename and pitch/cents/tempo, then tap **Save** again. For `kuku.mp3` at +2 semitones and 75%, the new file is `kuku+2x75%.mp3` in the same directory. With an additional +25 cents, it is `kuku+2.25x75%.mp3`. A cents-only change is also supported. The original is never overwritten; an existing export with that name is not replaced. Other decoded audio inputs can also be exported as MP3.
 
 The offline exporter uses Signalsmith Stretch instead of the lightweight real-time processing, followed by LAME MP3 encoding at 320 kbps (32/44.1/48 kHz; lower valid bitrates at lower sample rates). It preserves stereo and applies peak attenuation only if needed to avoid clipping. It supports standard MP3 sample rates (8–48 kHz); the original sample rate must be supported. It does not copy ID3 metadata or artwork. This is not Audacity's exact algorithm.
 
 Playback stops during export. Rendering and encoding progress appear on screen; **Cancel** discards unfinished output. Export uses a temporary floating-point PCM file of roughly 21 MB per minute of output at 44.1 kHz stereo, plus the resulting MP3. Allow enough free card space. Processing may take considerably longer than playback on the DISC; the export path now has both host tests and MIPS emulation tests using the V2.73 runtime, but still needs testing on hardware.
 
-If an older build reports **HQ engine unavailable**, replace the complete Trainer folder with the latest ZIP. The corrected build uses the NaN2008 ABI required by the firmware loader.
+If an older build reports **HQ engine unavailable**, replace the complete Trainer folder with the latest ZIP. The corrected build uses the NaN2008 ABI required by the firmware loader. The cents feature requires the new matching HQ library; always replace the complete folder rather than just the executable.
 
 ## Key detection
 

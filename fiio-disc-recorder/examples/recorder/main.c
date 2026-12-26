@@ -244,11 +244,11 @@ static void draw(void) {
             text("Voice memo",FONT(14),MUTED,250,182);
             button(RECEIVE_AUDIO,180,232,264,65,"BT audio receiver",MINT);
             text("High-quality stereo WAV",FONT(14),MUTED,260,278);
-            swipe_hint(rec_parent,"Up: more / Left: exit",MUTED);
+            swipe_hint(rec_parent,"Up: more / Right: exit",MUTED);
             rec_parent=swipe_panel(rec_deck,1);
             caption("MORE OPTIONS",MINT);
             button(OLD_MEMOS,180,139,242,66,"Old WAVs",TILE);
-            text("Swipe left to exit",FONT(20),MUTED,240,224);
+            text("Swipe right to exit",FONT(20),MUTED,240,224);
             swipe_hint(rec_parent,"Swipe down: recorder",MUTED);
             rec_parent=NULL;swipe_go(rec_deck,0);
             break;
@@ -389,7 +389,7 @@ static void draw(void) {
             text(message,FONT(20),PALE,323,162);
             text(receiver_mode?"Check card and Bluetooth source.":"Check the card and headset.",FONT(14),MUTED,300,201);
             button(HOME_PAGE,180,254,174,50,"Start over",MINT);
-            text("Swipe left to exit",FONT(14),MUTED,240,311);
+            text("Swipe right to exit",FONT(14),MUTED,240,311);
             break;
     }
 }

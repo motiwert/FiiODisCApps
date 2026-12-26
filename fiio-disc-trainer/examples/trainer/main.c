@@ -90,9 +90,9 @@ static size_t offset,index_now;
 static bool all;
 static lv_obj_t *panel_parent,*trainer_deck;
 static lv_obj_t *player,*picker,*export_screen,*export_name,*export_detail,*export_progress_label,*export_start_label,*export_back_label,*rows[5],*folder,*page_label,*filter;
-static int speed=100, pitch, volume=4;
+static int speed=100, pitch, fine, volume=4;
 static disc_hw_audio *dac;
-static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol,*key_label,*pitch_key_label;
+static lv_obj_t *track,*value,*tempo_label,*state,*play,*vol,*key_label,*pitch_key_label,*fine_key_label,*fine_label;
 static const char *error;
 static int bt_volume=4;
 static bool auto_next,track_pending;
@@ -101,31 +101,44 @@ static bool exporting_started;
 static int shown_export_status=-1,shown_export_stage=-1;
 static unsigned shown_export_value;
 static char export_path[PATH_MAX];
-enum { AUTO_NEXT, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, SAVE, EXPORT_START, EXPORT_BACK, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
+enum { AUTO_NEXT, BT, PREV, NEXT, DOWN, RESET, UP, PLAY, QUIETER, LOUDER, SLOW, NORMAL, FAST, FINE_DOWN, FINE_RESET, FINE_UP, SAVE, EXPORT_START, EXPORT_BACK, OPEN, CANCEL, PARENT, FILTER, LEFT, RIGHT, ROW };
 
 static lv_obj_t *buttons[ROW+5],*icons[5];
 static void enable(int id,bool active){
     if(active) lv_obj_clear_state(buttons[id],LV_STATE_DISABLED);
     else lv_obj_add_state(buttons[id],LV_STATE_DISABLED);
 }
+static size_t neighbor(int direction){
+    if(!files.count||index_now>=files.count)return SIZE_MAX;
+    if(direction>0){
+        for(size_t i=index_now+1;i<files.count;i++)
+            if(!files.entries[i].folder&&common_audio(files.entries[i].path))return i;
+    }else{
+        for(size_t i=index_now;i>files.first;){
+            --i;if(!files.entries[i].folder&&common_audio(files.entries[i].path))return i;
+        }
+    }
+    return SIZE_MAX;
+}
 static void refresh(void){
     lv_label_set_text(auto_label,auto_next?"Auto next: ON":"Auto next: OFF");
     lv_obj_set_style_bg_color(buttons[AUTO_NEXT],lv_color_hex(auto_next?0x14635d:0x233147),0);
     enable(PLAY,files.count>0);
-    enable(SAVE,files.count>0&&(pitch||speed!=100));
+    enable(SAVE,files.count>0&&(pitch||fine||speed!=100));
     lv_obj_set_style_bg_color(buttons[OPEN],lv_color_hex(files.count?0x1e2b3e:0x65efca),0);
     lv_obj_set_style_text_color(lv_obj_get_child(buttons[OPEN],0),lv_color_hex(files.count?0x76f4d1:0x081721),0);
     enable(DOWN,pitch>TRAINER_PITCH_MIN); enable(UP,pitch<TRAINER_PITCH_MAX);
     enable(SLOW,speed>TRAINER_SPEED_MIN); enable(FAST,speed<TRAINER_SPEED_MAX);
+    enable(FINE_DOWN,fine>TRAINER_FINE_MIN); enable(FINE_UP,fine<TRAINER_FINE_MAX);
     bool wireless=audio_out_bluetooth_active();
     int level=wireless?bt_volume:volume;
     lv_obj_set_style_bg_color(buttons[BT],lv_color_hex(wireless?0x126bc9:0x233147),0);
     enable(QUIETER,level>0); enable(LOUDER,level<10);
-    enable(PREV,files.count-files.first>1); enable(NEXT,files.count-files.first>1);
-    static const char *states[]={"Ready","Opening","Playing","Finished","Decoder unavailable","Unsupported or unreadable","Output error","Exporting","Saved","Export failed","Export cancelled"};
+    enable(PREV,files.count>0); enable(NEXT,neighbor(1)!=SIZE_MAX);
+    static const char *states[]={"Ready","Opening","Playing","Finished","Decoder unavailable","Unsupported or unreadable","Output error","Exporting","Saved","Export failed","Export cancelled","Paused"};
     music_status st=music_get_status();
     lv_label_set_text(state,error ? error : !files.count ? "Tap Open to choose a track" : states[st]);
-    lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_STOP "  Stop":LV_SYMBOL_PLAY "  Play");
+    lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_PAUSE " Pause":LV_SYMBOL_PLAY "  Play");
     static const char *names[]={"C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"};
     int original=music_get_key();
     int current=key_transpose(original,pitch);
@@ -133,8 +146,11 @@ static void refresh(void){
     if(original>=0 && current>=0)
         snprintf(key_text,sizeof key_text,"Key: %s%s  >  %s%s",names[original%12],original>=12?"m":"",names[current%12],current>=12?"m":"");
     else snprintf(key_text,sizeof key_text,"%s",st==MUSIC_PLAYING?"Key: estimating...":"Key: --");
+    if(original>=0&&fine){size_t len=strlen(key_text);snprintf(key_text+len,sizeof key_text-len," %+dc",fine);}
     lv_label_set_text(key_label,key_text);
     lv_label_set_text(pitch_key_label,key_text);
+    lv_label_set_text(fine_key_label,key_text);
+    lv_label_set_text_fmt(fine_label,fine>0?"+%d c":"%d c",fine);
     lv_label_set_text_fmt(value,pitch>0?" +%d":" %d",pitch);
     lv_label_set_text_fmt(tempo_label,"%d%%",speed);
     lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
@@ -160,12 +176,12 @@ static void start_track(void){
 static bool advance_on_finish(void){
     if(!track_pending)return false;
     music_status st=music_get_status();
-    if(st==MUSIC_OPENING||st==MUSIC_PLAYING)return false;
+    if(st==MUSIC_OPENING||st==MUSIC_PLAYING||st==MUSIC_PAUSED)return false;
     track_pending=false;
     if(st!=MUSIC_FINISHED||!auto_next||lv_scr_act()==export_screen)return false;
-    for(size_t i=index_now+1;i<files.count;++i){
-        if(files.entries[i].folder||!common_audio(files.entries[i].path))continue;
-        index_now=i;
+    size_t next=neighbor(1);
+    if(next!=SIZE_MAX){
+        index_now=next;
         start_track();
         refresh();
         return true;
@@ -280,17 +296,17 @@ static void clicked(lv_event_t *ev){
     if(id>=ROW && dragging)return;
     if(id==PLAY && !files.count) return;
     if(id==SAVE){
-        if(!files.count||(!pitch&&speed==100))return;
-        if(hq_export_path(files.entries[index_now].path,pitch,speed,export_path,sizeof export_path)!=HQ_OK){error="Name too long";refresh();return;}
+        if(!files.count||(!pitch&&!fine&&speed==100))return;
+        if(hq_export_path(files.entries[index_now].path,pitch*100+fine,speed,export_path,sizeof export_path)!=HQ_OK){error="Name too long";refresh();return;}
         exporting_started=false;
         const char *basename=strrchr(export_path,'/');lv_label_set_text(export_name,basename?basename+1:export_path);
-        lv_label_set_text_fmt(export_detail,"Pitch %+d  |  Speed %d%%",pitch,speed);
+        lv_label_set_text_fmt(export_detail,"Pitch %+d st %+d c | %d%%",pitch,fine,speed);
         lv_scr_load(export_screen);refresh_export();return;
     }
     if(id==EXPORT_START){
         if(!exporting_started&&files.count){
             exporting_started=true;error=NULL;track_pending=false;
-            if(music_export(files.entries[index_now].path,pitch,speed))error="Export start failed";
+            if(music_export(files.entries[index_now].path,pitch*100+fine,speed))error="Export start failed";
             refresh_export();
         }
         return;
@@ -310,19 +326,35 @@ static void clicked(lv_event_t *ev){
         radio_ui_open(player,&names20,true);
         break;
     case AUTO_NEXT: auto_next=!auto_next;break;
-    case PREV: case NEXT:
-        if(!files.count) break;
+    case PREV: case NEXT: {
+        if(!files.count)break;
+        music_status st=music_get_status();
+        bool running=st==MUSIC_OPENING||st==MUSIC_PLAYING;
+        size_t target=index_now;
+        if(id==NEXT){
+            target=neighbor(1);
+            if(target==SIZE_MAX)break;
+        }else if(music_at_beginning()){
+            size_t previous=neighbor(-1);
+            if(previous!=SIZE_MAX)target=previous;
+        }
         stop_track();
-        music_clear_key();
-        error=NULL;
-        if(id==NEXT) index_now=index_now+1==files.count?files.first:index_now+1;
-        else index_now=index_now==files.first?files.count-1:index_now-1;
+        if(target!=index_now)music_clear_key();
+        error=NULL;index_now=target;
+        if(running)start_track();
         break;
+    }
     case DOWN: case RESET: case UP:
         if(id==RESET) pitch=0;
         if(id==DOWN && pitch>TRAINER_PITCH_MIN) pitch--;
         if(id==UP && pitch<TRAINER_PITCH_MAX) pitch++;
         set_pitch(pitch);
+        break;
+    case FINE_DOWN: case FINE_RESET: case FINE_UP:
+        if(id==FINE_RESET)fine=0;
+        if(id==FINE_DOWN&&fine>TRAINER_FINE_MIN)fine--;
+        if(id==FINE_UP&&fine<TRAINER_FINE_MAX)fine++;
+        set_fine_pitch(fine);
         break;
     case SLOW: case NORMAL: case FAST:
         if(id==NORMAL) speed=100;
@@ -332,7 +364,8 @@ static void clicked(lv_event_t *ev){
         break;
     case PLAY:
         if(!files.count)break;
-        if(music_get_status()==MUSIC_PLAYING||music_get_status()==MUSIC_OPENING)stop_track();
+        if(music_get_status()==MUSIC_PLAYING||music_get_status()==MUSIC_OPENING)music_pause(true);
+        else if(music_get_status()==MUSIC_PAUSED)music_pause(false);
         else start_track();
         break;
     case QUIETER: case LOUDER:
@@ -360,7 +393,7 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
         buttons[id]=parent;
         lv_obj_set_size(parent,w,h);
         lv_obj_align(parent,LV_ALIGN_CENTER,x,y);
-        bool pitch_row=id==DOWN||id==UP||id==RESET;
+        bool pitch_row=id==DOWN||id==UP||id==RESET||id==FINE_DOWN||id==FINE_UP||id==FINE_RESET;
         bool speed_row=id==SLOW||id==FAST||id==NORMAL;
         unsigned bg=id==PLAY?0x65efca:pitch_row?0x133c3b:speed_row?0x352e50:0x1e2b3e;
         lv_obj_set_style_radius(parent,id>=ROW?14:h/2,0);
@@ -369,20 +402,20 @@ static lv_obj_t *item(const char *caption,int x,int y,int w,int h,int id){
         lv_obj_set_style_opa(parent,LV_OPA_60,LV_STATE_DISABLED);
         lv_obj_set_style_shadow_width(parent,0,0);
         lv_obj_set_style_pad_all(parent,0,0);
-        bool repeat=id==DOWN||id==UP||id==FAST||id==SLOW;
+        bool repeat=id==DOWN||id==UP||id==FAST||id==SLOW||id==FINE_DOWN||id==FINE_UP;
         lv_obj_add_event_cb(parent,clicked,LV_EVENT_CLICKED,(void *)(intptr_t)id);
         if(repeat) lv_obj_add_event_cb(parent,clicked,LV_EVENT_LONG_PRESSED_REPEAT,(void *)(intptr_t)id);
     }
     lv_obj_t *l=lv_label_create(parent);
     lv_label_set_text(l,caption);
-    bool center=id==RESET||id==NORMAL;
+    bool center=id==RESET||id==NORMAL||id==FINE_RESET;
     lv_obj_set_style_text_font(l,center?&lv_font_montserrat_24:h==14||id==FILTER?&lv_font_montserrat_14:&lv_font_montserrat_20,0);
-    unsigned fg=id==PLAY?0x081721:id==RESET||id==DOWN||id==UP||id==OPEN?0x76f4d1:
+    unsigned fg=id==PLAY?0x081721:id==RESET||id==DOWN||id==UP||id==FINE_RESET||id==FINE_DOWN||id==FINE_UP||id==OPEN?0x76f4d1:
         id==NORMAL||id==SLOW||id==FAST?0xd2baff:h==14?0xaac2dc:0xf5f8ff;
     lv_obj_set_style_text_color(l,lv_color_hex(fg),0);
     if(center){
         lv_obj_t *title=lv_label_create(parent);
-        lv_label_set_text(title,id==RESET?"PITCH":"SPEED");
+        lv_label_set_text(title,id==RESET?"PITCH":id==FINE_RESET?"FINE TUNE":"SPEED");
         lv_obj_set_style_text_font(title,&lv_font_montserrat_14,0);
         lv_obj_set_style_text_color(title,lv_color_hex(fg),0);
         lv_obj_align(title,LV_ALIGN_CENTER,0,-15);
@@ -407,12 +440,13 @@ static void build_ui(void){
     lv_obj_set_style_text_align(track,LV_TEXT_ALIGN_CENTER,0);
     key_label=item("Key: --",0,-66,0,14,-1);
     lv_obj_set_style_text_color(key_label,lv_color_hex(0xffc276),0);
-    item("Open track",0,-20,238,60,OPEN);
+    item("Open",-63,-20,116,60,OPEN);
+    item(LV_SYMBOL_BLUETOOTH "  BT",63,-20,116,60,BT);
     item(LV_SYMBOL_PREV,-105,55,68,60,PREV);
     play=item("Play",0,55,130,60,PLAY);
     item(LV_SYMBOL_NEXT,105,55,68,60,NEXT);
     state=item("",0,103,0,14,-1);
-    swipe_hint(panel_parent,"Up: pitch / Left: exit",0xaac2dc);
+    swipe_hint(panel_parent,"Up: pitch / Right: exit",0xaac2dc);
     panel_parent=swipe_panel(trainer_deck,1);
     item("Pitch & tempo",0,-137,0,20,-1);
     pitch_key_label=item("Key: --",0,-106,0,20,-1);
@@ -423,16 +457,20 @@ static void build_ui(void){
     item(LV_SYMBOL_MINUS,-109,18,64,65,SLOW);
     tempo_label=item("100%",0,18,142,65,NORMAL);
     item(LV_SYMBOL_PLUS,109,18,64,65,FAST);
-    item("Save MP3",0,91,210,59,SAVE);
-    swipe_hint(panel_parent,"Swipe up: audio output",0xaac2dc);
+    auto_label=item("Auto next: OFF",0,91,224,58,AUTO_NEXT);
+    swipe_hint(panel_parent,"Up: fine tune / Down: play",0xaac2dc);
     panel_parent=swipe_panel(trainer_deck,2);
-    item("Audio output",0,-129,0,20,-1);
-    item("Bluetooth",0,-74,228,60,BT);
-    item(LV_SYMBOL_MINUS,-105,5,66,64,QUIETER);
-    vol=item("",0,5,0,20,-1);
-    item(LV_SYMBOL_PLUS,105,5,66,64,LOUDER);
-    auto_label=item("Auto next: OFF",0,87,224,58,AUTO_NEXT);
-    swipe_hint(panel_parent,"Down: pitch / Left: exit",0xaac2dc);
+    item("Fine tuning & save",0,-137,0,20,-1);
+    fine_key_label=item("Key: --",0,-106,0,20,-1);
+    lv_obj_set_style_text_color(fine_key_label,lv_color_hex(0xffc276),0);
+    item(LV_SYMBOL_MINUS,-109,-55,64,65,FINE_DOWN);
+    fine_label=item("0 c",0,-55,142,65,FINE_RESET);
+    item(LV_SYMBOL_PLUS,109,-55,64,65,FINE_UP);
+    item(LV_SYMBOL_MINUS,-109,18,64,65,QUIETER);
+    vol=item("",0,18,0,20,-1);
+    item(LV_SYMBOL_PLUS,109,18,64,65,LOUDER);
+    item("Save MP3",0,91,210,59,SAVE);
+    swipe_hint(panel_parent,"Down: pitch / Right: exit",0xaac2dc);
     panel_parent=NULL;
     swipe_go(trainer_deck,0);
     export_screen=lv_obj_create(NULL);

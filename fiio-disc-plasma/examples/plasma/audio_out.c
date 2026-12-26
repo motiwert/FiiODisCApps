@@ -201,15 +201,12 @@ static int drain_local(audio_out *out)
     do {
         result = ioctl(pcm_get_file_descriptor(out->local), SNDRV_PCM_IOCTL_DRAIN);
     } while (result < 0 && errno == EINTR);
-    if (result < 0) {
+    if (result < 0 && errno != EPIPE) {
         perror("PCM drain");
         return -1;
     }
-    // 放完一个整块后内核停在 RUNNING，stop 一次才能接着写下一次敲击。
-    if (pcm_stop(out->local) < 0) {
-        fprintf(stderr, "PCM stop failed: %s\n", pcm_get_error(out->local));
-        return -1;
-    }
+    // At EOF an underrun means the last queued samples have already played.
+    // The player closes this PCM immediately after draining.
     return 0;
 }
 
@@ -222,7 +219,7 @@ static int drain_bluetooth(audio_out *out)
         if (out->version != audio_out_route_version())
             return -1;
         int result = alsa.pcm_drain(out->remote);
-        if (result == 0)
+        if (result == 0 || result == -EPIPE)
             return 0;
         if (result != -EINTR && result != -EAGAIN) {
             fprintf(stderr, "Bluetooth PCM drain: %s\n", strerror(-result));

@@ -2,7 +2,9 @@
 #include "music.c"
 #include <assert.h>
 static int remaining, received, drains, terminal, empty, reads;
-static bool cancel_at_end, fail_write, fail_drain, change_controls;
+static bool cancel_at_end, fail_write, fail_drain, change_controls,pause_test;
+static unsigned silence_blocks,saved_position;
+static int saved_reads;
 static int32_t sample(int i){ return i%2 ? INT32_MAX-i : INT32_MIN+i; }
 
 static int decode(int handle,char *buf,int capacity){
@@ -23,6 +25,7 @@ static int decode(int handle,char *buf,int capacity){
 #ifdef TRAINER
     if(change_controls){
         set_pitch(reads%2 ? -100 : 100);
+        set_fine_pitch(reads%2 ? -100 : 100);
         set_speed(reads%2 ? 1000 : 0);
     }
 #endif
@@ -31,6 +34,14 @@ static int decode(int handle,char *buf,int capacity){
 int audio_out_write(audio_out *out,const int32_t *p,unsigned n){
     assert(n && n<=1024);
     if(fail_write)return -1;
+    if(pause_test&&atomic_load(&pause_requested)){
+        assert(music_get_status()==MUSIC_PAUSED&&reads==saved_reads);
+        for(unsigned i=0;i<2*n;i++)assert(!p[i]);
+        if(!silence_blocks)saved_position=atomic_load(&played_frames);
+        assert(atomic_load(&played_frames)==saved_position);
+        if(++silence_blocks==3)music_pause(false);
+        return 0;
+    }
     for(unsigned i=0;i<n;i++){
         if(!change_controls){
             assert(p[2*i+1]==received);
@@ -38,6 +49,7 @@ int audio_out_write(audio_out *out,const int32_t *p,unsigned n){
         }
         received--;
     }
+    if(pause_test&&!silence_blocks){saved_reads=reads;music_pause(true);}
     return 0;
 }
 int audio_out_drain(audio_out *out){
@@ -46,6 +58,11 @@ int audio_out_drain(audio_out *out){
 }
 static music_status play(int frames,int last){
     atomic_store(&stop_requested,false);
+    atomic_store(&pause_requested,false);
+    atomic_store(&played_frames,0);
+    atomic_store(&rewind_threshold,44100*2);
+    atomic_store(&status,MUSIC_OPENING);
+    silence_blocks=0;
     decoder_api fake={.read=decode};
 #ifdef PLASMA
     capture_begin(48000);
@@ -65,6 +82,12 @@ int main(void){
     const int invalid[]={-2,3,4,9,BLOCK_FRAMES*8+8};
     for(unsigned i=0;i<sizeof invalid/sizeof *invalid;i++)
         assert(play(1,invalid[i])==MUSIC_DECODE_ERROR && !drains);
+    assert(play(257,0)==MUSIC_FINISHED&&drains==1&&!received);
+    pause_test=true;
+    assert(play(16384,DECODE_EOF)==MUSIC_FINISHED&&drains==1&&!received&&silence_blocks==3);
+    assert(music_at_beginning());
+    atomic_store(&played_frames,88200);assert(!music_at_beginning());
+    pause_test=false;
     empty=21;
     assert(play(0,0)==MUSIC_DECODE_ERROR && reads==21);
     fprintf(stderr,"Injecting one expected PCM write failure\n");
@@ -79,7 +102,7 @@ int main(void){
     change_controls=true;
     assert(play(50000,DECODE_EOF)==MUSIC_FINISHED && drains==1);
     assert(atomic_load(&semitones)==TRAINER_PITCH_MAX && atomic_load(&tempo)==TRAINER_SPEED_MIN);
-    change_controls=false;set_pitch(0);set_speed(100);
+    change_controls=false;assert(abs(atomic_load(&fine_cents))==50);set_pitch(0);set_fine_pitch(0);set_speed(100);
 #endif
     assert(play(257,DECODE_EOF)==MUSIC_FINISHED && received==0);
 #ifdef PLASMA
@@ -87,5 +110,5 @@ int main(void){
     assert(saved.rate==48000&&saved.count==257&&saved.left[0]==32767&&saved.right[0]==0);
     music_stop();assert(music_visual_snapshot(&saved)&&!saved.count&&!saved.rate);
 #endif
-    puts("Stereo playback, short tracks, decoder errors, stop and restart passed");
+    puts("Stereo playback, short tracks, decoder errors, pause/resume, EOF and restart passed");
 }

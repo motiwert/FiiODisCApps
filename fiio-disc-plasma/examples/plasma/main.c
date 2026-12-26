@@ -170,6 +170,18 @@ static void animate(music_status st){
     lv_obj_invalidate(surface);
 }
 
+static size_t neighbor(int direction){
+    if(!files.count||index_now>=files.count)return SIZE_MAX;
+    if(direction>0){
+        for(size_t i=index_now+1;i<files.count;i++)
+            if(!files.entries[i].folder&&common_audio(files.entries[i].path))return i;
+    }else{
+        for(size_t i=index_now;i>files.first;){
+            --i;if(!files.entries[i].folder&&common_audio(files.entries[i].path))return i;
+        }
+    }
+    return SIZE_MAX;
+}
 static void refresh(void){
     lv_label_set_text(auto_label,auto_next?"Auto next: ON":"Auto next: OFF");
     lv_obj_set_style_bg_color(buttons[AUTO_NEXT],lv_color_hex(auto_next?0x14635d:0x233147),0);
@@ -180,12 +192,12 @@ static void refresh(void){
     int level=wireless?bt_volume:volume;
     lv_obj_set_style_bg_color(buttons[BT],lv_color_hex(wireless?0x126bc9:0x233147),0);
     enable(QUIETER,level>0); enable(LOUDER,level<10);
-    enable(PREV,files.count-files.first>1); enable(NEXT,files.count-files.first>1);
-    static const char *states[]={"Ready","Opening","Drag for light  /  Tap for controls","Finished","Decoder unavailable","Unsupported or unreadable","Output error"};
+    enable(PREV,files.count>0); enable(NEXT,neighbor(1)!=SIZE_MAX);
+    static const char *states[]={"Ready","Opening","Drag for light  /  Tap for controls","Finished","Decoder unavailable","Unsupported or unreadable","Output error","Paused"};
     music_status st=music_get_status();
     lv_label_set_text(state,error ? error : !files.count ? "Open music to start" :
         st==MUSIC_PLAYING&&visual_mode!=PLASMA_MODE ? "Tap view to hide controls" : states[st]);
-    lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_STOP "  Stop":LV_SYMBOL_PLAY "  Play");
+    lv_label_set_text(play,st==MUSIC_PLAYING||st==MUSIC_OPENING?LV_SYMBOL_PAUSE " Pause":LV_SYMBOL_PLAY "  Play");
     lv_label_set_text_fmt(vol,wireless?LV_SYMBOL_BLUETOOTH " %d":LV_SYMBOL_VOLUME_MID "  %d",level);
     if(files.count && strcmp(lv_label_get_text(track),leaf(files.entries[index_now].path)))
         lv_label_set_text(track,leaf(files.entries[index_now].path));
@@ -209,12 +221,12 @@ static void start_track(void){
 static bool advance_on_finish(void){
     if(!track_pending)return false;
     music_status st=music_get_status();
-    if(st==MUSIC_OPENING||st==MUSIC_PLAYING)return false;
+    if(st==MUSIC_OPENING||st==MUSIC_PLAYING||st==MUSIC_PAUSED)return false;
     track_pending=false;
     if(st!=MUSIC_FINISHED||!auto_next)return false;
-    for(size_t i=index_now+1;i<files.count;++i){
-        if(files.entries[i].folder||!common_audio(files.entries[i].path))continue;
-        index_now=i;
+    size_t next=neighbor(1);
+    if(next!=SIZE_MAX){
+        index_now=next;
         start_track();
         refresh();
         return true;
@@ -324,16 +336,27 @@ static void clicked(lv_event_t *ev){
         radio_ui_open(player,&names20,true);
         break;
     case AUTO_NEXT: auto_next=!auto_next;break;
-    case PREV: case NEXT:
-        if(!files.count) break;
+    case PREV: case NEXT: {
+        if(!files.count)break;
+        music_status st=music_get_status();
+        bool running=st==MUSIC_OPENING||st==MUSIC_PLAYING;
+        size_t target=index_now;
+        if(id==NEXT){
+            target=neighbor(1);
+            if(target==SIZE_MAX)break;
+        }else if(music_at_beginning()){
+            size_t previous=neighbor(-1);
+            if(previous!=SIZE_MAX)target=previous;
+        }
         stop_track();
-        error=NULL;
-        if(id==NEXT) index_now=index_now+1==files.count?files.first:index_now+1;
-        else index_now=index_now==files.first?files.count-1:index_now-1;
+        error=NULL;index_now=target;
+        if(running)start_track();
         break;
+    }
     case PLAY:
         if(!files.count)break;
-        if(music_get_status()==MUSIC_PLAYING||music_get_status()==MUSIC_OPENING)stop_track();
+        if(music_get_status()==MUSIC_PLAYING||music_get_status()==MUSIC_OPENING)music_pause(true);
+        else if(music_get_status()==MUSIC_PAUSED)music_pause(false);
         else start_track();
         break;
     case QUIETER: case LOUDER:
@@ -425,7 +448,7 @@ static void build_ui(void){
     play=item("Play",0,54,132,60,PLAY);
     item(LV_SYMBOL_NEXT,105,54,66,60,NEXT);
     item("Show visual",0,106,174,48,HIDE);
-    swipe_hint(panel_parent,"Up: audio / Left: exit",0xa4b5ca);
+    swipe_hint(panel_parent,"Up: audio / Right: exit",0xa4b5ca);
     panel_parent=swipe_panel(visual_deck,1);
     item("Audio output",0,-128,0,20,-1);
     item("Bluetooth",0,-67,222,58,BT);
@@ -434,7 +457,7 @@ static void build_ui(void){
     item(LV_SYMBOL_PLUS,105,2,66,62,LOUDER);
     auto_label=item("Auto next: OFF",0,72,224,55,AUTO_NEXT);
     state=item("",0,113,0,14,-1);
-    swipe_hint(panel_parent,"Down: play / Left: exit",0xa4b5ca);
+    swipe_hint(panel_parent,"Down: play / Right: exit",0xa4b5ca);
     panel_parent=NULL;
     swipe_go(visual_deck,0);
     picker=lv_obj_create(NULL);

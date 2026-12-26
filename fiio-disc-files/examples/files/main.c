@@ -364,8 +364,8 @@ static void paint_files(void){
                           mp3_file(leaf(e.path))?LV_SYMBOL_AUDIO:LV_SYMBOL_FILE);
         lv_obj_set_style_text_color(symbols[i],lv_color_hex(e.folder?GOLD:MINT),0);
     }
-    if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d  |  Left: exit",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
-    else lv_label_set_text(range_label,"Swipe left to exit");
+    if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d  |  Right: exit",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
+    else lv_label_set_text(range_label,"Swipe right to exit");
     place_rows();
 }
 static void home(void){

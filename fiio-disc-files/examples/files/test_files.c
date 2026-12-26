@@ -283,10 +283,10 @@ int main(){
  delete_cases();
  tag_cases();
  edit_name(NEW_DIR,"");draw();
- px=285;step(1,180);px=235;step(1,180);px=175;step(1,180);
- px=105;step(1,180);step(0,180);assert(!done&&screen==EDIT);
- show(HOME);draw();px=285;step(1,180);px=235;step(1,180);px=175;step(1,180);
- px=105;step(1,180);step(0,180);assert(done&&screen==HOME);
+ px=75;step(1,180);px=125;step(1,180);px=185;step(1,180);
+ px=255;step(1,180);step(0,180);assert(!done&&screen==EDIT);
+ show(HOME);draw();px=75;step(1,180);px=125;step(1,180);px=185;step(1,180);
+ px=255;step(1,180);step(0,180);assert(done&&screen==HOME);
  lv_indev_delete(indev);
  lv_disp_remove(display);
  lv_mem_free(d.draw_ctx);

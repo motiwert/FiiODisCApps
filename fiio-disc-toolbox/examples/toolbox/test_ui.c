@@ -108,7 +108,7 @@ int main(void){
     atomic_store(&wireless,false);swipe(true,1);tap(180,159);
     assert(page==TUNER&&mic.state==MIC_ERROR&&!strcmp(mic.message,"Bluetooth not connected")&&mic_requests==2);
     snap("toolbox-bt-tuner.ppm");tap(180,273);assert(page==HOME&&audio_out_bluetooth_active());
-    step(1,285,180);step(1,235,180);step(1,175,180);step(1,105,180);step(0,105,180);
+    step(1,75,180);step(1,125,180);step(1,185,180);step(1,255,180);step(0,255,180);
     assert(done&&page==HOME);
     stop_sound();lv_indev_delete(indev);lv_disp_remove(display);lv_mem_free(d.draw_ctx);
     puts("Toolbox touch navigation, controls and keyboard selection passed");

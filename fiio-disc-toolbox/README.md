@@ -11,7 +11,7 @@ No internet connection or changes to stock firmware are required. The optional l
 
 Extract the ZIP to the TF card root, merge the `apps` directory and open
 `apps/toolbox/app.json` in the DISC file browser. Confirm installation.
-Start with wired headphones off your ears and low volume. Swipe left on the Toolbox controls to exit, or use the DISC's long-press exit. The stock player is not modified.
+Start with wired headphones off your ears and low volume. Swipe right on the Toolbox controls to exit, or use the DISC's long-press exit. The stock player is not modified.
 
 ## Swipe navigation
 
