@@ -16,7 +16,7 @@ If you already have the SDK, set `export SDK_ROOT=/path/to/snowsky_disc_third_pa
 ## Build
 
 ```bash
-# Build all six apps
+# Build all seven apps
 ./scripts/build.sh
 
 # Build one or more selected apps
@@ -46,6 +46,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 
 | Area | What the host tests check |
 | --- | --- |
+| System Tools | Simulated USB/ALSA scan and re-scan, capture enumeration, native PCM negotiation, partial reads, overrun recovery, sample levels, WAV and report integrity, cancellation, raw touch protocols, and UI navigation |
 | Trainer | 592 pitch, cents and tempo combinations across ±12 semitones, ±50 cents and 25–400% speed, duration, stereo passthrough, control changes and restoring normal playback |
 | Visualizations (plasma) | Stereo bass/treble peaks, touch attraction, decay, animation rollover, hiding controls, four-mode switching without playback restart, FFT frequency and amplitude at six sample rates, spectrogram history, stereo scope and silence |
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
@@ -61,7 +62,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Trainer key detection | All 24 isolated major/minor reference triads, silence and key transposition |
 | MP3 tags in Files | ID3v2.3 and v2.4, creating tags, Hebrew and Unicode, preserved audio and artwork, canceled saves, short reads and stale files |
 
-The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All six UIs run on simulated 360 × 360 displays. Touch tests cover full-page up/down gestures, rotation-aware animated horizontal exits (finger tracking, snap-back and completion) and safeguards on playing surfaces, recording and edits, button actions after scrolling, Trainer slider gesture isolation, track-position screen, live original/transposed key labels, pitch/export and both players’ natural completion auto-next (including end of folder, skipped non-audio entries, pause and error paths), Toolbox tools and BT tuner, Recorder headset and input selection, and Theremin settings without triggering a note.
+The shared [test programs](tests/) compile against each corresponding app. App-specific tests live alongside the source. All seven UIs run on simulated 360 × 360 displays. Touch tests cover full-page up/down gestures, rotation-aware animated horizontal exits (finger tracking, snap-back and completion) and safeguards on playing surfaces, recording and edits, button actions after scrolling, Trainer slider gesture isolation, track-position screen, live original/transposed key labels, pitch/export and both players’ natural completion auto-next (including end of folder, skipped non-audio entries, pause and error paths), Toolbox tools and BT tuner, Recorder headset and input selection, and Theremin settings without triggering a note.
 
 ### Test the export with the firmware loader under QEMU
 
@@ -84,7 +85,7 @@ With the same SDK, V2.73 rootfs and MIPS emulator, run `./scripts/test-mips-visu
 Use a backed-up card and start at low volume. These checks require physical hardware.
 
 1. Launch and exit each app. Scroll past the last track, then tap a Hebrew filename and check that the highlighted track plays.
-2. Swipe between control pages on all six apps; ensure swiping over a button does not activate it and state persists between pages. Swipe right from each app’s controls to exit; confirm the screen follows your finger, and a short drag slides back without exiting. Verify playing-pad/Plasma gestures and protected recording/export/edits do not exit. Enable Auto next in Trainer and Visualizations and let a short track finish; verify the next audio file starts, and that the last file, Pause, and error paths do not advance. Test Trainer at +2 semitones and 75%, then at ±12 semitones and 25%/400% speed; try ±50 cents, reset the values, pause/resume, and use Previous to rewind then select the preceding track. While playing, swipe left for Track position; jump backward/forward via slider and 10-second buttons, repeat while paused, and check elapsed/total time at different tempos. Swipe right outside the slider to return. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
+2. Swipe between control pages on the playback, editing and music-tool apps; ensure swiping over a button does not activate it and state persists between pages. Swipe right from each app’s controls to exit; confirm the screen follows your finger, and a short drag slides back without exiting. Verify playing-pad/Plasma gestures and protected recording/export/edits do not exit. Enable Auto next in Trainer and Visualizations and let a short track finish; verify the next audio file starts, and that the last file, Pause, and error paths do not advance. Test Trainer at +2 semitones and 75%, then at ±12 semitones and 25%/400% speed; try ±50 cents, reset the values, pause/resume, and use Previous to rewind then select the preceding track. While playing, swipe left for Track position; jump backward/forward via slider and 10-second buttons, repeat while paused, and check elapsed/total time at different tempos. Swipe right outside the slider to return. In Visualizations, select a song and switch between all four views without stopping it. Try a loud and quiet passage, tap the view to show controls, and verify smooth playback and rendering on wired and Bluetooth outputs.
 3. Pair a headset in one playback app, launch a different app, verify no Bluetooth startup before tapping Bluetooth, then check shared address and volume. During reconnection tap Cancel and verify discovery; power the headset off and verify failed reconnect also opens discovery. Select a new device and confirm the shared preference updates. Turn Bluetooth off and verify the next app scans instead of reconnecting. Repeat with Recorder Headset mic, and verify stereo receiving stays separate.
 4. In Theremin, slide on both axes, lift your finger and check for silence. Test wired and wireless output separately.
 5. In Files, copy a test folder and compare the files on a computer. Cancel a second copy and confirm the original is unchanged. A canceled folder copy can leave completed files in the destination.
@@ -96,6 +97,8 @@ Use a backed-up card and start at low volume. These checks require physical hard
 9. In Toolbox, check reference pitches against an instrument, metronome timing, all tool pages, chord voicings and exit. Check Trainer key detection against known tracks at zero and +2 semitones. Test short and modulating tracks; treat estimates as approximate. In Toolbox test each guitar/violin string, all chromatic selectors, octave and volume buttons.
 10. In Toolbox, pair a Bluetooth headset, test each sound preview and separate wired/BT volumes. Open BT tuner, verify the previous output stops and the currently connected headset microphone opens without searching or pairing again. Tune an open guitar or violin string and pause/resume. Press Back and verify Bluetooth playback still works without reconnecting. Disconnect the headset, enter the tuner and check that it displays Bluetooth not connected.
 11. In Trainer, export a disposable +2/75% example. Confirm the file is named correctly and the original remains unchanged. Play the exported MP3 in the stock player; compare its duration and pitch. Test cancellation, insufficient space and duplicate export.
+
+12. In System Tools, save an initial report, plug in a USB audio device and rescan. Save the updated report, select a capture interface, test its level, and record a native WAV. Compare the audio on a PC. Run Touch test with one and two fingers and save the maximum-contact result. Actual USB audio input and hardware multitouch are not assumed.
 
 ## Update downloads
 

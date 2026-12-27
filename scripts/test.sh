@@ -23,6 +23,13 @@ flags=(-D_GNU_SOURCE -DLV_MAKE_BY_MIPS -DMAKE_SCREEN_RESOLUTION=2 -DMAKE_FBIO_WA
     find "$lv/source/src" -name '*.c' ! -name lv_freetype.c -print0 | xargs -0 -P "${JOBS:-2}" -n 12 gcc "${sdk_flags[@]}" -O0 -c
     ar rcs host.a ./*.o
 )
+echo "Testing System Tools"
+dir=fiio-disc-systemtools/examples/systemtools
+mkdir -p "$work/system-tools"
+gcc -O2 -fPIC -shared "$dir/test_fake_alsa.c" -o "$work/system-tools/libasound.so.2"
+gcc "${common[@]}" -D_GNU_SOURCE "$dir"/{test_system,diagnostics,capture}.c -ldl -o "$work/system-tools/diagnostics"
+gcc "${common[@]}" "${flags[@]}" "$dir"/{test_ui,diagnostics,capture}.c "$work/host.a" -ldl -lm -o "$work/system-tools/ui"
+(cd "$work/system-tools" && LD_LIBRARY_PATH="$work/system-tools" ./diagnostics && LD_LIBRARY_PATH="$work/system-tools" ./ui)
 for app in theremin plasma trainer; do
     dir="fiio-disc-$app/examples/$app"
     echo "Testing $app"

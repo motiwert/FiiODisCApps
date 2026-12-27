@@ -1,8 +1,8 @@
 # FiiO DISC Apps
 
-Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show, organize your TF card record a voice memo through a Bluetooth headset, or use offline musician's tools.
+Seven community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play a tune with one finger, practice a song in a different key, turn music into a light show, organize your TF card, record a voice memo through a Bluetooth headset, use offline musician's tools, or inspect the hardware.
 
-**[Download all six apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
+**[Download all seven apps](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/downloads/DISC-Apps.zip)** · [Installation](#installation) · [Build from source](BUILDING.md) · [SHA-256 checksums](downloads/SHA256SUMS)
 
 | App | What it does | Install package | Code |
 | --- | --- | --- | --- |
@@ -12,6 +12,7 @@ Six community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Play 
 | [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 | [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, reference pitches, scales, chords, circle of fifths, Bluetooth playback and headset tuner | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
 | [Recorder](fiio-disc-recorder/) | Record Bluetooth headset voice memos or incoming stereo audio | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
+| [System Tools](fiio-disc-systemtools/) | USB/ALSA hardware diagnostics, audio capture tests and touchscreen contact testing | [System Tools ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-systemtools/downloads/System-Tools-TF.zip) | [Source](fiio-disc-systemtools/examples/systemtools/) |
 
 ## Installation
 
@@ -89,6 +90,12 @@ Choose **BT audio receiver** to receive A2DP audio from a phone or PC. Recorder 
 
 Recorder writes WAV files to **Recordings** on the card. The mic still uses the 8 kHz Bluetooth voice channel, converted to 48 kHz stereo. If earlier recordings sound too fast on the DISC, swipe up to **Old WAVs → Convert** to make a separate 48 kHz copy. See the [Recorder guide](fiio-disc-recorder/) for installation, storage and testing notes.
 
+## System Tools
+
+![System Tools scan, capture and touch diagnostics](fiio-disc-systemtools/System-Tools.png)
+
+Run **System scan** before and after plugging in a USB-C microphone or sound card. Save reports directly to **System Tools** on the card. **Audio capture** tests a detected PCM input with a live meter or a short native WAV recording, and **Touch test** measures simultaneous raw contacts. No console or firmware modification is required; actual USB capture and touchscreen support remain device-test questions. See the [System Tools guide](fiio-disc-systemtools/).
+
 ## Music and Bluetooth
 
 Trainer and Visualizations play directly from your card. Tap **Open** or **Open music** to choose a track. Drag vertically to browse folders in both players and Files. Hebrew filenames are supported. Audio formats depend on the firmware decoder.
@@ -108,7 +115,7 @@ Each `fiio-disc-<name>/` directory contains a guide, previews, `downloads/` for 
 
 The published packages are built from source; see BUILDING.md for verification. Toolbox and the updated Trainer have host tests. Trainer MP3 export additionally passed a MIPS emulation test using the actual V2.73 loader and runtime. The new features still need physical device testing. Host simulations cannot verify physical device latency, Bluetooth pairing or playback quality. [Report an issue](https://github.com/motiwert/FiiODisCApps/issues) with the app, firmware version and steps to reproduce it.
 
-These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Visualizations](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) and [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/).
+These unofficial apps use the [SNOWSKY DISC SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) and its Wooden Fish example. Third-party notices are included with [Theremin](fiio-disc-theremin/examples/theremin/notices/), [Trainer](fiio-disc-trainer/examples/trainer/notices/), [Visualizations](fiio-disc-plasma/examples/plasma/notices/), [Files](fiio-disc-files/examples/files/notices/) and [Recorder](fiio-disc-recorder/examples/recorder/notices/) [Toolbox](fiio-disc-toolbox/examples/toolbox/notices/) and [System Tools](fiio-disc-systemtools/examples/systemtools/notices/).
 
 ## License
 

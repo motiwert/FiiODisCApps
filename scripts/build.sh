@@ -6,7 +6,7 @@ sdk=$(realpath "${SDK_ROOT:-../disc-sdk}")
 test -f "$sdk/include/disc_hw.h" || { echo "Set SDK_ROOT to the DISC SDK directory." >&2; exit 1; }
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/build.XXXXXXXX")
-apps=(trainer plasma files theremin recorder toolbox)
+apps=(trainer plasma files theremin recorder toolbox systemtools)
 if (($#)); then apps=("$@"); fi
 for app in "${apps[@]}"; do
     case "$app" in
@@ -16,6 +16,7 @@ for app in "${apps[@]}"; do
         theremin) package=Theremin-TF.zip ;;
         recorder) package=Recorder-TF.zip ;;
         toolbox) package=Toolbox-TF.zip ;;
+        systemtools) package=System-Tools-TF.zip ;;
         *) echo "Unknown app: $app" >&2; exit 1 ;;
     esac
     mkdir -p "$work/$app"
