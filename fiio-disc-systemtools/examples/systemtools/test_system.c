@@ -1,5 +1,6 @@
 #include "diagnostics.h"
 #include "capture.h"
+#include "usb_role.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -29,20 +30,29 @@ int main(void)
     file("sys/bus/usb/devices/1-1:1.0/bInterfaceSubClass","02\n");
     file("proc/asound/cards","2 [Test] : USB Audio\n");
     file("proc/asound/pcm","02-01: Mock mic : capture 1\n");
-    file("proc/asound/card2/pcm1c/info","name: Mock mic\n");
+    file("proc/asound/card2/pcm1c/info","name: Mock mic\n");file("proc/asound/card2/usbid","1234:abcd\n");
     dir("boot");struct utsname u;assert(!uname(&u));char config[300];snprintf(config,sizeof config,"boot/config-%s",u.release);
     file(config,"CONFIG_USB=y\nCONFIG_SND_USB_AUDIO=m\n");
     dir("dev");dir("dev/snd");file("dev/snd/pcmC0D3p","");file("dev/snd/pcmC2D1c","");file("dev/snd/pcmC4D0cbad","");
     file("dev/snd/controlC2","");dir("card");dir("card2");
     Scan s;scan_system(&s,".",NULL);
     assert(s.usb_devices==1&&s.usb_audio==1&&s.usb_driver&&s.audio_config&&s.config_known);
-    assert(s.captures==1&&s.playback==1&&s.devices[0].card==2&&s.devices[0].device==1);
+    assert(s.captures==1&&s.usb_captures==1&&s.devices[0].usb&&s.playback==1&&s.devices[0].card==2&&s.devices[0].device==1);
     assert(!strcmp(s.devices[0].name,"Mock mic")&&strstr(s.text,"1234:abcd")&&strstr(s.text,"CONFIG_SND_USB_AUDIO=m"));
     char name[80];assert(!save_report(&s,"card",name,sizeof name)&&!strcmp(name,"system-report-0001.txt"));
     assert(!save_report(&s,"card",name,sizeof name)&&!strcmp(name,"system-report-0002.txt"));
     assert(!symlink("../card/System Tools","card2/System Tools"));
     assert(save_report(&s,"card2",name,sizeof name)!=0);
     assert(!unlink("dev/snd/pcmC2D1c"));scan_system(&s,".",NULL);assert(!s.captures&&s.playback==1);
+    dir("sys/class");dir("sys/class/usb_role");dir("sys/class/usb_role/test");
+    dir("sys/class/udc");dir("sys/class/udc/test");
+    const char *rolepath="sys/class/usb_role/test/role",*statepath="sys/class/udc/test/state";
+    file(rolepath,"device\n");file(statepath,"configured\n");
+    UsbRole usb={0};usb_role_probe(&usb,".");assert(!strcmp(usb.role,"device")&&!usb.unattached);
+    assert(!usb_role_host(&usb,".")&&!usb.changed);
+    file(statepath,"not attached\n");assert(usb_role_host(&usb,".")&&usb.changed&&!strcmp(usb.role,"host"));
+    assert(usb_role_restore(&usb)&&!usb.changed&&!strcmp(usb.role,"device"));
+    file(rolepath,"host\n");assert(usb_role_host(&usb,".")&&!usb.changed&&usb_role_restore(&usb));
     /* Type B multi-touch tracking. */
     TouchState t;touch_reset(&t,2,true);
     ev(&t,EV_ABS,ABS_MT_SLOT,0);ev(&t,EV_ABS,ABS_MT_TRACKING_ID,4);

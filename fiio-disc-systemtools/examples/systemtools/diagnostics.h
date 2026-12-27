@@ -12,11 +12,12 @@
 
 typedef struct {
     unsigned card, device;
+    bool usb;
     char name[96];
 } CaptureDevice;
 typedef struct {
     CaptureDevice devices[MAX_CAPTURE];
-    unsigned captures, playback, usb_devices, usb_audio, mixers;
+    unsigned captures, usb_captures, playback, usb_devices, usb_audio, mixers;
     bool usb_driver, usb_module_file, audio_config, config_known;
     unsigned touch_slots;
     char text[REPORT_SIZE];

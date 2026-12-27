@@ -60,7 +60,7 @@ int main(void)
     tap(180,119);assert(page==SCAN&&scanned&&!scan.captures);snap("system-scan.ppm");
     tap(180,270);assert(strstr(notice,"Saved system-report-0001.txt"));
     tap(180,48);assert(page==HOME);
-    tap(180,173);assert(page==CAPTURE_LIST&&!scan.captures);snap("system-no-input.ppm");
+    tap(180,173);assert(page==AUDIO_CHOICE);tap(180,168);assert(page==CAPTURE_LIST&&!scan.captures);snap("system-no-input.ppm");
     snprintf(p,sizeof p,"%s/dev/snd/pcmC2D1c",root);f=fopen(p,"w");assert(f);fclose(f);
     tap(180,240);assert(page==CAPTURE_LIST&&scan.captures==1);snap("system-device.ppm");
     tap(180,240);
@@ -74,12 +74,12 @@ int main(void)
     if(dirty)draw();
     assert(page==CAPTURE_RESULT&&atomic_load(&capture.frames)==441000&&capture.filename[0]);
     snap("system-recorded.ppm");
-    tap(180,48);assert(page==CAPTURE_LIST);tap(180,48);assert(page==HOME);
+    tap(180,48);assert(page==CAPTURE_LIST);tap(180,48);assert(page==AUDIO_CHOICE);tap(180,48);assert(page==HOME);
     tap(180,281);assert(page==TOUCH&&touch_fd>=0&&touch_state.peak==2);snap("system-touch.ppm");
     tap(180,306);assert(strstr(notice,"Saved system-report-0003.txt"));
     tap(180,48);assert(page==HOME&&touch_fd==-1);
     bt.script="./mock-radio.sh";
-    tap(180,227);assert(page==BT_MENU);
+    tap(180,227);assert(page==BT_CHOICE);snap("system-bt-choice.ppm");tap(180,166);assert(page==BT_MENU);
     for(unsigned i=0;i<3000&&bt.busy;i++){usleep(1000);poll_activity();}
     assert(!bt.busy&&bt.count==1);snap("system-bt-devices.ppm");
     tap(180,176);
@@ -90,8 +90,33 @@ int main(void)
     assert(page==CAPTURE_RESULT&&capture.bluetooth&&atomic_load(&capture.frames)==160000);
     snap("system-bt-result.ppm");
     tap(180,247);assert(strstr(notice,"Saved system-report-0004.txt"));
-    tap(180,48);assert(page==BT_MENU);tap(180,48);assert(page==HOME);
-    bt_close(&bt);
+    tap(180,48);assert(page==BT_MENU);tap(180,48);assert(page==BT_CHOICE);
+    rx.script="./mock-receiver.sh";
+    tap(180,234);assert(page==RX_MENU);
+    for(unsigned i=0;i<7000&&(start_rx_pending||rx.busy);i++){usleep(1000);poll_activity();}
+    assert(!bt.pid&&rx.pid&&rx.connected[0]);snap("system-rx-ready.ppm");
+    tap(180,276);
+    for(unsigned i=0;i<5000&&(rx.busy||running||page==RX_MENU);i++){usleep(1000);poll_activity();}
+    assert(page==CAPTURE_RESULT&&capture.receiver&&atomic_load(&capture.frames)==480000);
+    snap("system-rx-result.ppm");tap(180,247);assert(strstr(notice,"Saved system-report-0005.txt"));
+    tap(180,48);assert(page==RX_MENU);tap(180,48);assert(page==BT_CHOICE);
+    bt_close(&rx);tap(180,48);assert(page==HOME);
+        const char *dirs[]={"sys","sys/class","sys/class/usb_role","sys/class/usb_role/test","sys/class/udc","sys/class/udc/test","proc","proc/asound","proc/asound/card2"};
+    for(unsigned i=0;i<sizeof dirs/sizeof *dirs;i++){snprintf(p,sizeof p,"%s/%s",root,dirs[i]);assert(!mkdir(p,0700));}
+    snprintf(p,sizeof p,"%s/sys/class/usb_role/test/role",root);f=fopen(p,"w");assert(f);fputs("device\n",f);fclose(f);
+    snprintf(p,sizeof p,"%s/sys/class/udc/test/state",root);f=fopen(p,"w");assert(f);fputs("not attached\n",f);fclose(f);
+    tap(180,173);assert(page==AUDIO_CHOICE);tap(180,239);assert(page==USB_MENU);snap("system-usb.ppm");
+    tap(180,218);assert(page==USB_CONFIRM);snap("system-usb-confirm.ppm");tap(180,270);assert(page==USB_MENU&&usb_role.changed);snap("system-usb-host.ppm");
+    tap(180,311);assert(page==CAPTURE_LIST&&usb_only&&!capture_count());snap("system-usb-no-input.ppm");
+    tap(180,48);assert(page==USB_MENU);
+    snprintf(p,sizeof p,"%s/proc/asound/card2/usbid",root);f=fopen(p,"w");assert(f);fputs("1234:abcd\n",f);fclose(f);
+    tap(180,265);assert(scan.usb_captures==1);snap("system-usb-detected.ppm");
+    tap(180,311);assert(page==CAPTURE_LIST&&usb_only&&capture_count()==1);tap(180,240);
+    for(unsigned i=0;i<1000&&running;i++){usleep(1000);poll_activity();}
+    assert(page==CAPTURE_RESULT&&capture.device.usb&&atomic_load(&capture.frames)==661500);
+    if(dirty)draw();tap(180,247);assert(strstr(notice,"Saved system-report-0006.txt"));
+    tap(180,48);assert(page==CAPTURE_LIST);tap(180,48);assert(page==USB_MENU);tap(180,218);assert(!usb_role.changed&&!strcmp(usb_role.role,"device"));
+    tap(180,48);assert(page==AUDIO_CHOICE);tap(180,48);assert(page==HOME);
     step(true,75,180);step(true,125,180);step(true,185,180);step(true,255,180);
     step(false,255,180);for(int i=0;i<4;i++)step(false,255,180);
     assert(done&&lv_obj_get_x(lv_scr_act())==360);

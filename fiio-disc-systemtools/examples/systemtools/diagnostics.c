@@ -152,6 +152,18 @@ static void pcm(Scan *s,const char *root)
             if(s->captures>=MAX_CAPTURE){report_add(s,"  Capture list limit reached\n");continue;}
             CaptureDevice *dev=&s->devices[s->captures++];
             dev->card=c;dev->device=d;
+            char usb_id[128];snprintf(usb_id,sizeof usb_id,"/proc/asound/card%u/usbid",c);
+            dev->usb=exists(root,usb_id);
+            if(!dev->usb){
+                char driver[128],link[PATH_MAX];snprintf(driver,sizeof driver,"/sys/class/sound/card%u/device/driver",c);
+                if(path_join(p,sizeof p,root,driver)){
+                    ssize_t n=readlink(p,link,sizeof link-1);if(n>0){link[n]=0;const char *base=strrchr(link,'/');dev->usb=base&&!strcmp(base+1,"snd-usb-audio");}
+                }
+            }
+            if(dev->usb){++s->usb_captures;report_add(s,"    USB audio capture hw:%u,%u\n",c,d);
+                char stream[128];snprintf(stream,sizeof stream,"/proc/asound/card%u/stream0",c);
+                if(exists(root,stream))read_section(s,root,stream);
+            }
             snprintf(dev->name,sizeof dev->name,"hw:%u,%u",c,d);
             char suffix[128];snprintf(suffix,sizeof suffix,"/proc/asound/card%u/pcm%uc/info",c,d);
             if(path_join(p,sizeof p,root,suffix)){
@@ -218,7 +230,7 @@ void scan_system(Scan *s,const char *root,const char *touch_path)
             report_add(s,"  %s (%s)\n  MT coordinates: %s; advertised slots: %u (0 = no slot protocol)\n",touch_path,name,mt?"yes":"not reported",s->touch_slots);
         }else report_add(s,"  open: %s\n",strerror(errno));
     }else report_add(s,"  Unknown touchscreen device\n");
-    report_add(s,"\nSummary: %u USB devices, %u USB audio interfaces, %u playback and %u capture nodes, %u mixer controls.\nA capture node does not prove a physical analog input.\n",s->usb_devices,s->usb_audio,s->playback,s->captures,s->mixers);
+    report_add(s,"\nSummary: %u USB devices, %u USB audio interfaces, %u playback and %u capture nodes, %u mixer controls.\nUSB capture nodes: %u. A capture node does not prove a physical analog input.\n",s->usb_devices,s->usb_audio,s->playback,s->captures,s->mixers,s->usb_captures);
 }
 FILE *new_card_file(const char *card,const char *prefix,const char *extension,char *name,size_t n)
 {

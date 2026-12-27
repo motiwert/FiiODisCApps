@@ -33,7 +33,7 @@ static void put16(unsigned char *p,unsigned v){p[0]=v;p[1]=v>>8;}
 static void put32(unsigned char *p,uint32_t v){for(int i=0;i<4;i++)p[i]=v>>(8*i);}
 int wav_header(FILE *f,unsigned rate,unsigned channels,unsigned bits,uint32_t bytes)
 {
-    if(!rate||!channels||(bits!=16&&bits!=32)||bytes>UINT32_MAX-36)return EINVAL;
+    if(!rate||!channels||(bits!=16&&bits!=24&&bits!=32)||bytes>UINT32_MAX-36)return EINVAL;
     unsigned frame=channels*(bits/8);
     unsigned char h[44]={0};
     memcpy(h,"RIFF",4);put32(h+4,36+bytes);memcpy(h+8,"WAVEfmt ",8);
@@ -45,12 +45,12 @@ int wav_header(FILE *f,unsigned rate,unsigned channels,unsigned bits,uint32_t by
 }
 void capture_init(Capture *c,CaptureDevice device,const char *card,bool recording)
 {
-    c->device=device;c->card=card;c->record=recording;c->bluetooth=false;
-    c->pcm_path[0]=0;c->bt_rate=0;
+    c->device=device;c->card=card;c->record=recording;c->bluetooth=false;c->receiver=false;
+    c->pcm_path[0]=0;c->bt_rate=c->bt_channels=c->bt_bits=c->bt_sample_bytes=0;c->bt_format[0]=c->bt_codec[0]=0;
     atomic_init(&c->cancel,false);atomic_init(&c->done,false);
     atomic_init(&c->rate,0);atomic_init(&c->channels,0);atomic_init(&c->bits,0);
     atomic_init(&c->frames,0);atomic_init(&c->peak_l,0);atomic_init(&c->peak_r,0);
-    atomic_init(&c->max_peak,0);atomic_init(&c->overruns,0);
+    atomic_init(&c->max_l,0);atomic_init(&c->max_r,0);atomic_init(&c->max_peak,0);atomic_init(&c->overruns,0);
     c->filename[0]=0;c->status[0]=0;
 }
 void measure_frames(Capture *c,const void *buf,unsigned frames,unsigned channels,unsigned bits)
@@ -58,12 +58,17 @@ void measure_frames(Capture *c,const void *buf,unsigned frames,unsigned channels
     unsigned peak[2]={0,0};
     for(unsigned i=0;i<frames;i++)for(unsigned j=0;j<channels;j++){
         unsigned n=i*channels+j;
-        int64_t x=bits==16?((const int16_t*)buf)[n]:((const int32_t*)buf)[n];
-        unsigned p=(unsigned)((uint64_t)(x<0?-x:x)*1000/(bits==16?32768ULL:2147483648ULL));
+        const unsigned char *sample=(const unsigned char*)buf+n*(bits/8);
+        uint32_t raw=0;for(unsigned k=0;k<bits/8;k++)raw|=(uint32_t)sample[k]<<(8*k);
+        int64_t x=raw;uint64_t full=1ULL<<(bits-1);
+        if(raw>=full)x-=(int64_t)(full*2);
+        unsigned p=(unsigned)((uint64_t)(x<0?-x:x)*1000/full);
         if(p>peak[j])peak[j]=p;
     }
     if(channels==1)peak[1]=peak[0];
     atomic_store(&c->peak_l,peak[0]);atomic_store(&c->peak_r,peak[1]);
+    if(peak[0]>atomic_load(&c->max_l))atomic_store(&c->max_l,peak[0]);
+    if(peak[1]>atomic_load(&c->max_r))atomic_store(&c->max_r,peak[1]);
     unsigned highest=peak[0]>peak[1]?peak[0]:peak[1];
     if(highest>atomic_load(&c->max_peak))atomic_store(&c->max_peak,highest);
 }
@@ -79,12 +84,12 @@ static void *configure(Capture *c,AudioAPI *a,int *error)
     const unsigned rates[]={48000,44100,96000,32000,16000,8000};
     char dev[32];snprintf(dev,sizeof dev,"hw:%u,%u",c->device.card,c->device.device);
     uint64_t deadline=ms()+3500;
-    for(unsigned b=16;b<=32;b+=16)for(unsigned ch=2;ch>=1;ch--)
+    for(unsigned b=16;b<=32;b+=8)for(unsigned ch=2;ch>=1;ch--)
         for(unsigned r=0;r<sizeof rates/sizeof rates[0];r++){
             if(atomic_load(&c->cancel)||ms()>deadline){*error=-ECANCELED;return NULL;}
             void *p=NULL;*error=a->open(&p,dev,1,1); /* capture, nonblocking */
             if(*error<0)return NULL;
-            int format=b==16?2:10; /* S16_LE / S32_LE */
+            int format=b==16?2:b==24?32:10; /* S16_LE / S24_3LE / S32_LE */
             *error=a->set_params(p,format,3,ch,rates[r],0,80000);
             if(*error==0){
                 *error=a->start(p);
@@ -175,8 +180,18 @@ end:
 void capture_init_bt(Capture *c,const char *path,unsigned rate,const char *card,bool recording)
 {
     CaptureDevice dev={.name="Bluetooth headset microphone"};
-    capture_init(c,dev,card,recording);c->bluetooth=true;c->bt_rate=rate;
+    capture_init(c,dev,card,recording);c->bluetooth=true;c->bt_rate=rate;c->bt_channels=1;c->bt_bits=16;c->bt_sample_bytes=2;
+    strcpy(c->bt_format,"S16_LE");
     snprintf(c->pcm_path,sizeof c->pcm_path,"%s",path?path:"");
+}
+void capture_init_rx(Capture *c,const char *path,unsigned rate,const char *format,const char *codec,const char *card,bool recording)
+{
+    capture_init_bt(c,path,rate,card,recording);c->receiver=true;c->bt_channels=2;
+    snprintf(c->device.name,sizeof c->device.name,"Bluetooth A2DP receiver");
+    snprintf(c->bt_format,sizeof c->bt_format,"%s",format);
+    snprintf(c->bt_codec,sizeof c->bt_codec,"%s",codec);
+    c->bt_bits=!strcmp(format,"S16_LE")?16:(!strcmp(format,"S24_3LE")||!strcmp(format,"S24_LE"))?24:!strcmp(format,"S32_LE")?32:0;
+    c->bt_sample_bytes=!strcmp(format,"S24_LE")?4:c->bt_bits/8;
 }
 static void stop_voice(pid_t pid)
 {
@@ -193,13 +208,14 @@ static void stop_voice(pid_t pid)
 void *capture_run_bt(void *arg)
 {
     Capture *c=arg;
-    unsigned rate=c->bt_rate,count=0,limit=rate*(c->record?10:15);
+    unsigned rate=c->bt_rate,ch=c->bt_channels,bits=c->bt_bits,sample=c->bt_sample_bytes,count=0;
+    unsigned in_frame=ch*sample,out_frame=ch*(bits/8),limit=rate*(c->record?10:15);
     uint32_t bytes=0;FILE *wav=NULL;const char *msg=NULL;
     int fd=-1,sockets[2];pid_t pid=-1;
-    if((rate!=8000&&rate!=16000)||!c->pcm_path[0]){msg="Unsupported Bluetooth microphone";goto end;}
+    if((c->receiver?(rate<8000||rate>192000||ch!=2):(rate!=8000&&rate!=16000))||!c->pcm_path[0]||!out_frame||!in_frame){msg="Unsupported Bluetooth PCM";goto end;}
     if(access(MIC_PCM_TOOL,X_OK)){msg="BlueALSA capture tool unavailable";goto end;}
-    if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,sockets)){msg="Cannot open microphone stream";goto end;}
-    if(fcntl(sockets[0],F_SETFL,O_NONBLOCK)<0){close(sockets[0]);close(sockets[1]);msg="Cannot configure microphone stream";goto end;}
+    if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,sockets)){msg="Cannot open Bluetooth stream";goto end;}
+    if(fcntl(sockets[0],F_SETFL,O_NONBLOCK)<0){close(sockets[0]);close(sockets[1]);msg="Cannot configure Bluetooth stream";goto end;}
     pid_t parent=getpid();pid=fork();
     if(pid==0){
         setpgid(0,0);signal(SIGTERM,SIG_DFL);signal(SIGINT,SIG_DFL);signal(SIGPIPE,SIG_DFL);
@@ -209,49 +225,51 @@ void *capture_run_bt(void *arg)
         execl(MIC_PCM_TOOL,MIC_PCM_TOOL,"open",c->pcm_path,(char*)NULL);_exit(127);
     }
     close(sockets[1]);fd=sockets[0];
-    if(pid<0){msg="Cannot start microphone capture";goto end;}
+    if(pid<0){msg="Cannot start Bluetooth capture";goto end;}
     setpgid(pid,pid);
-    /* Native signed 16-bit mono HFP/HSP; only report after audio arrives. */
-    uint64_t last=ms(),deadline=last+(c->record?14000:19000);
-    int16_t buffer[1024];unsigned pending=0;
+    /* Preserve native rate/channels/precision. Pack padded 24-bit to WAV. */
+    uint64_t last=ms(),deadline=last+(c->receiver?30000:5000)+(c->record?11500:16500);
+    unsigned char buffer[8192];unsigned pending=0;
     while(!atomic_load(&c->cancel)&&count<limit&&ms()<deadline){
         struct pollfd p={.fd=fd,.events=POLLIN};
         int ready=poll(&p,1,100);
         if(ready<0&&errno==EINTR)continue;
-        if(ready<0){msg="Bluetooth microphone poll failed";break;}
-        if(!ready){if(ms()-last>(count?2000:5000)){msg="No Bluetooth microphone audio";break;}continue;}
-        unsigned want=(limit-count>1024?1024:limit-count)*2-pending;
+        if(ready<0){msg="Bluetooth audio poll failed";break;}
+        if(!ready){if(ms()-last>(count?5000:(c->receiver?30000:5000))){msg="No Bluetooth audio received";break;}continue;}
+        unsigned want=(limit-count>1024?1024:limit-count)*in_frame-pending;
         ssize_t n=read(fd,(unsigned char*)buffer+pending,want);
         if(n<0&&(errno==EAGAIN||errno==EINTR))continue;
-        if(n<=0){msg=count?"Bluetooth microphone stream ended":"Cannot open Bluetooth microphone PCM";break;}
-        last=ms();unsigned total=(unsigned)n+pending,frames=total/2;
+        if(n<=0){msg=count?"Bluetooth audio stream ended":"Cannot open Bluetooth PCM";break;}
+        last=ms();unsigned total=(unsigned)n+pending,frames=total/in_frame;
         if(frames){
             if(!count){
-                atomic_store(&c->channels,1);atomic_store(&c->bits,16);atomic_store(&c->rate,rate);
+                atomic_store(&c->channels,ch);atomic_store(&c->bits,bits);atomic_store(&c->rate,rate);
                 if(c->record){
                     wav=new_card_file(c->card,"capture-test","wav",c->filename,sizeof c->filename);
                     if(!wav){msg="Cannot write TF card";break;}
-                    if(wav_header(wav,rate,1,16,0)){msg="Cannot write WAV header";break;}
+                    if(wav_header(wav,rate,ch,bits,0)){msg="Cannot write WAV header";break;}
                 }
             }
-            measure_frames(c,buffer,frames,1,16);
+            if(in_frame!=out_frame)
+                for(unsigned i=0;i<frames*ch;i++)memmove(buffer+i*(bits/8),buffer+i*sample,bits/8);
+            measure_frames(c,buffer,frames,ch,bits);
             if(wav){
-                size_t written=fwrite(buffer,2,frames,wav);bytes+=(uint32_t)written*2;
+                size_t written=fwrite(buffer,out_frame,frames,wav);bytes+=(uint32_t)written*out_frame;
                 if(written!=frames){msg="TF card write failed";break;}
             }
             count+=frames;atomic_store(&c->frames,count);
         }
-        pending=total%2;
-        if(pending)((unsigned char*)buffer)[0]=((unsigned char*)buffer)[total-1];
+        pending=total%in_frame;
+        if(pending)memmove(buffer,buffer+total-pending,pending);
     }
-    if(!msg)msg=atomic_load(&c->cancel)?"Stopped":count==limit?"Capture completed":count?"Capture time limit reached":"No Bluetooth microphone audio";
+    if(!msg)msg=atomic_load(&c->cancel)?"Stopped":count==limit?"Capture completed":count?"Capture time limit reached":"No Bluetooth audio received";
 end:
     if(fd>=0)close(fd);
     stop_voice(pid);
     if(wav){
         bool invalid=fflush(wav)!=0;
         if(!invalid&&ftruncate(fileno(wav),(off_t)44+bytes))invalid=true;
-        if(!invalid&&wav_header(wav,rate,1,16,bytes))invalid=true;
+        if(!invalid&&wav_header(wav,rate,ch,bits,bytes))invalid=true;
         if(fclose(wav))invalid=true;
         if(invalid)msg="WAV incomplete - check TF card";
     }

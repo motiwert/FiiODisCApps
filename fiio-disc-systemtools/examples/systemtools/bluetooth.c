@@ -21,15 +21,16 @@ static bool command(Bluetooth *b,const char *op,const char *address){
     if(!b->pid||b->stopping||send(b->fd,msg,n,MSG_NOSIGNAL)!=n){stop(b,"Bluetooth helper unavailable");return false;}
     b->busy=true;b->since=now();++b->revision;return true;
 }
-bool bt_start(Bluetooth *b){
+static bool launch(Bluetooth *b){
     if(b->pid)return !b->stopping;
     char path[PATH_MAX];const char *script=b->script;
+    const char *filename=b->receiver?"headset.sh":"disc-demo.sh";
     if(!script){
         ssize_t n=readlink("/proc/self/exe",path,sizeof path-1);
         if(n<0||n==(ssize_t)sizeof path-1){status(b,"Cannot locate Bluetooth helper");return false;}
         path[n]=0;char *p=strrchr(path,'/');
-        if(!p||sizeof path-(size_t)(p+1-path)<sizeof "disc-demo.sh"){status(b,"Cannot locate Bluetooth helper");return false;}
-        strcpy(p+1,"disc-demo.sh");script=path;
+        if(!p||sizeof path-(size_t)(p+1-path)<strlen(filename)+1){status(b,"Cannot locate Bluetooth helper");return false;}
+        strcpy(p+1,filename);script=path;
     }
     if(access(script,R_OK)){status(b,"Bluetooth helper missing");return false;}
     int sockets[2];
@@ -40,17 +41,30 @@ bool bt_start(Bluetooth *b){
         setpgid(0,0);signal(SIGTERM,SIG_DFL);signal(SIGINT,SIG_DFL);
         prctl(PR_SET_PDEATHSIG,SIGTERM);if(getppid()!=parent)_exit(127);
         if(dup2(sockets[1],0)<0||dup2(sockets[1],1)<0)_exit(127);
-        execl("/bin/sh","sh",script,"bluetooth",(char*)NULL);_exit(127);
+        execl("/bin/sh","sh",script,b->receiver?"receiver":"bluetooth",(char*)NULL);_exit(127);
     }
     close(sockets[1]);
     if(pid<0){close(sockets[0]);status(b,"Cannot launch Bluetooth helper");return false;}
     setpgid(pid,pid);b->pid=pid;b->fd=sockets[0];b->length=0;b->discard=false;
     b->busy=true;b->stopping=false;b->since=now();b->count=0;
     b->connected[0]=b->profiles[0]=0;
+    if(b->receiver){
+        b->rate=0;b->format[0]=b->codec[0]=b->sender[0]=b->pcm[0]=0;
+        b->mic_pending=b->mic_ready=false;b->mic_error[0]=0;
+        status(b,"Starting receiver...");return command(b,"LISTEN",NULL);
+    }
     bt_pref_load(b->root,b->last,&b->volume);
     b->reconnecting=!b->skip_resume&&b->last[0];b->skip_resume=false;
     status(b,b->reconnecting?"Reconnecting...":"Starting Bluetooth...");
     return true;
+}
+bool bt_start(Bluetooth *b){b->receiver=false;return launch(b);}
+bool rx_start(Bluetooth *b){b->receiver=true;return launch(b);}
+bool rx_check(Bluetooth *b){
+    if(!b->receiver||!b->connected[0]||b->busy||!b->pid)return false;
+    b->mic_error[0]=0;b->mic_ready=false;
+    if(!command(b,"CHECK",b->connected))return false;
+    b->mic_pending=true;status(b,"Checking audio format...");return true;
 }
 void bt_scan(Bluetooth *b){
     if(b->busy||!b->pid)return;
@@ -84,8 +98,42 @@ static void row(Bluetooth *b,char *s){
     strcpy(b->rows[i].address,s);snprintf(b->rows[i].name,sizeof b->rows[i].name,"%s",name);
     b->rows[i].paired=!strcmp(paired,"paired");++b->revision;
 }
+static void rx_line(Bluetooth *b,const char *tag,char *payload){
+    if(!strcmp(tag,"STATUS")){status(b,payload);return;}
+    if(!strcmp(tag,"ERROR")){
+        b->busy=false;status(b,payload);
+        if(b->mic_pending){b->mic_pending=false;b->mic_ready=true;snprintf(b->mic_error,sizeof b->mic_error,"%s",payload);}
+        b->connected[0]=0;return;
+    }
+    if(strcmp(tag,"RECEIVER")||!b->busy)return;
+    char *addr=strsep(&payload,"\t"),*path=strsep(&payload,"\t"),*rate=strsep(&payload,"\t"),
+         *format=strsep(&payload,"\t"),*codec=strsep(&payload,"\t");
+    char expected[128],dev[18];
+    bool valid=addr&&path&&rate&&format&&codec&&payload&&!strchr(payload,'\t')&&bt_pref_address(addr);
+    unsigned hz=0;
+    if(valid){
+        for(unsigned i=0;i<18;i++)dev[i]=addr[i]==':'?'_':toupper((unsigned char)addr[i]);
+        snprintf(expected,sizeof expected,"/org/bluealsa/hci0/dev_%s/a2dpsnk/source",dev);
+        valid=!strcmp(expected,path)&&(!b->mic_pending||!strcmp(addr,b->connected))&&
+            *rate&&strlen(rate)<=6&&strspn(rate,"0123456789")==strlen(rate)&&
+            (!strcmp(format,"S16_LE")||!strcmp(format,"S24_3LE")||!strcmp(format,"S24_LE")||!strcmp(format,"S32_LE"))&&
+            strlen(codec)<sizeof b->codec&&strspn(codec,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 ._+-")==strlen(codec);
+        if(valid){hz=(unsigned)atoi(rate);valid=hz>=8000&&hz<=192000;}
+    }
+    b->busy=false;
+    if(valid){
+        strcpy(b->connected,addr);strcpy(b->pcm,path);b->rate=hz;
+        strcpy(b->format,format);strcpy(b->codec,*codec?codec:"A2DP");
+        snprintf(b->sender,sizeof b->sender,"%s",payload);status(b,"Sender connected");
+    }else {
+        b->connected[0]=0;status(b,"Invalid stereo PCM");
+        strcpy(b->mic_error,"Invalid stereo PCM");
+    }
+    if(b->mic_pending){b->mic_pending=false;b->mic_ready=true;}
+}
 static void line(Bluetooth *b){
     char *s=strchr(b->line,'\t');if(!s||b->stopping)return;*s++=0;
+    if(b->receiver){rx_line(b,b->line,s);return;}
     if(!strcmp(b->line,"READY")){
         b->busy=false;
         if(b->reconnecting){if(!command(b,"resume",b->last)){b->restart=b->skip_resume=true;}}
@@ -129,7 +177,7 @@ void bt_poll(Bluetooth *b){
         }
     uint64_t elapsed=now()-b->since;
     if(b->stopping&&elapsed>=5000)kill(-b->pid,SIGKILL);
-    else if(b->busy&&!b->stopping&&elapsed>=65000){
+    else if(b->busy&&!b->stopping&&elapsed>=(b->receiver?(b->mic_pending?75000:180000):65000)){
         if(b->reconnecting){b->reconnecting=false;b->restart=b->skip_resume=true;}
         stop(b,"Bluetooth operation timed out");
     }
@@ -141,12 +189,15 @@ void bt_poll(Bluetooth *b){
     b->connected[0]=0;
     if(b->mic_pending){b->mic_pending=false;b->mic_ready=true;b->rate=0;strcpy(b->mic_error,"Bluetooth helper stopped");}
     ++b->revision;
-    if(b->restart){b->restart=false;bt_start(b);}
-    else if((linked&&!was_stopping)||!b->status[0]||!strcmp(b->status,"Starting Bluetooth...")||!strcmp(b->status,"Reconnecting..."))
+    if(b->restart){b->restart=false;launch(b);}
+    else if((linked&&!was_stopping)||!b->status[0]||!strcmp(b->status,"Starting receiver...")||!strcmp(b->status,"Starting Bluetooth...")||!strcmp(b->status,"Reconnecting..."))
         status(b,"Bluetooth helper stopped");
 }
-void bt_close(Bluetooth *b){
-    b->restart=false;b->reconnecting=false;
+void bt_shutdown(Bluetooth *b){
+    b->restart=false;b->reconnecting=false;b->mic_pending=b->mic_ready=false;
     if(b->pid)stop(b,"Bluetooth off");
+}
+void bt_close(Bluetooth *b){
+    bt_shutdown(b);
     while(b->pid){bt_poll(b);usleep(10000);}
 }
