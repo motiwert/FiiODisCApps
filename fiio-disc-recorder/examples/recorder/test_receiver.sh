@@ -65,6 +65,8 @@ exec 3> "$work/agent-replies"
 printf 'Authorize service 0000110b-0000-1000-8000-00805f9b34fb (yes/no):' >> "$work/agent-log"
 agent_prompts
 agent_prompts
+printf 'Authorize service 0000110d-0000-1000-8000-00805f9b34fb (yes/no):' >> "$work/agent-log"
+agent_prompts
 printf 'Authorize service 00001124-0000-1000-8000-00805f9b34fb (yes/no):' >> "$work/agent-log"
 agent_prompts
 printf 'Accept pairing (yes/no):' >> "$work/agent-log"
@@ -72,6 +74,89 @@ agent_prompts
 printf 'Confirm passkey 123456 (yes/no):' >> "$work/agent-log"
 agent_prompts
 exec 3>&-
-printf 'yes\nno\nyes\nno\n' > "$work/agent-expected"
+printf 'yes\nyes\nno\nyes\nno\n' > "$work/agent-expected"
 cmp "$work/agent-replies" "$work/agent-expected"
-echo 'Recorder: A2DP sink, codec/rate/format, selected device and pairing agent filtering passed'
+# Local UUID and live service are required before we allow pairing.
+printf 'UUID: Audio Source (0000110a-0000-1000-8000-00805f9b34fb)\n' > adapter-fixture
+rx_source_uuid adapter-fixture
+! rx_sink_uuid adapter-fixture
+bluez=$$ audio=$$
+show_count=0
+have_sink=no
+bt() {
+    case "$1" in
+      show)
+        show_count=$((show_count+1))
+        printf 'Controller AA:BB:CC:DD:EE:FF\n Powered: yes\n Discoverable: yes\n'
+        if [ "$have_sink" = yes ]; then printf ' UUID: Audio Sink (0000110b-0000-1000-8000-00805f9b34fb)\n'; fi ;;
+      info)
+        [ "$2" = "$address" ] || exit 30
+        printf 'Connected: yes\nPaired: yes\nAlias: PC\n'
+        [ "$remote_source" != yes ] || printf 'UUID: Audio Source (0000110a-0000-1000-8000-00805f9b34fb)\n' ;;
+      *) exit 31 ;;
+    esac
+}
+sleep() { :; }
+run() {
+    case "$1 $2" in
+      "bluealsa-cli list-pcms") : ;;
+      "dbus-send --system")
+        case "$*" in
+          *NameHasOwner*) echo 'boolean true' ;;
+          *ObjectManager.GetManagedObjects*) cat objects-fixture ;;
+          *Device1.ConnectProfile*)
+            [ "$6" = /org/bluez/hci0/dev_12_34_56_78_90_AB ] || exit 32
+            [ "$8" = string:0000110a-0000-1000-8000-00805f9b34fb ] || exit 33
+            echo requested >> connect-attempts
+            echo 'method return' ;;
+          *) exit 34 ;;
+        esac ;;
+      *) exit 35 ;;
+    esac
+}
+if rx_wait_sink > rx-response; then exit 36; fi
+[ "$show_count" = 10 ]
+have_sink=yes
+rx_wait_sink > rx-response
+grep -q 'Local Audio Sink UUID registered' rx-response
+# Verify no pairing on a controller missing the local Audio Sink UUID.
+have_sink=no
+receiver_agent() { echo wrong > pairing-attempt; return 1; }
+listen_receiver > rx-response
+grep -q 'Audio Sink UUID missing' rx-response
+[ ! -f pairing-attempt ]
+# Only one already-connected remote Audio Source is eligible for ConnectProfile.
+cat > objects-fixture <<'OBJ'
+  object path "/org/bluez/hci0/dev_12_34_56_78_90_AB"
+  string "Adapter"
+  variant object path "/org/bluez/hci0"
+  string "Connected"
+  variant boolean true
+  object path "/org/bluez/hci0/dev_00_11_22_33_44_55"
+  string "Connected"
+  variant boolean false
+  object path "/org/bluez/hci0/dev_00_11_22_33_44_55/service0000"
+  string "Connected"
+  variant boolean true
+OBJ
+[ "$(rx_connected_paths objects-fixture)" = /org/bluez/hci0/dev_12_34_56_78_90_AB ]
+rx_observed= rx_requested= remote_source=no
+: > connect-attempts
+rx_probe_link > rx-response
+grep -q 'Connected; no Audio Source UUID' rx-response
+[ ! -s connect-attempts ]
+remote_source=yes
+rx_probe_link > rx-response
+grep -q 'Requesting A2DP Source profile' rx-response
+rx_probe_link > rx-response
+[ "$(wc -l < connect-attempts)" -eq 1 ]
+cat >> objects-fixture <<'OBJ'
+  object path "/org/bluez/hci0/dev_00_11_22_33_44_55"
+  string "Connected"
+  variant boolean true
+OBJ
+rx_requested=
+rx_probe_link > rx-response
+grep -q 'Disconnect extra senders' rx-response
+[ "$(wc -l < connect-attempts)" -eq 1 ]
+echo 'Recorder: A2DP advertisement gate, connected-source profile request, codec/rate/format and pairing agent filtering passed'

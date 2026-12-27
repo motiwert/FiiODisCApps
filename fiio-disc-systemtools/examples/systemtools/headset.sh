@@ -31,12 +31,118 @@ cleanup() {
         printf '0\n' > "$power"
     fi
     if [ -n "$work" ]; then
-        rm -f "$work"/input "$work"/result "$work"/paired "$work"/pcm "$work"/agent-input "$work"/agent-log
+        rm -f "$work"/input "$work"/result "$work"/paired "$work"/pcm "$work"/agent-input "$work"/agent-log "$work"/bluez-log "$work"/audio-log "$work"/adapter "$work"/objects "$work"/remote-info "$work"/connect-result
         rmdir "$work"
     fi
 }
 
 bt() { run bluetoothctl --timeout 4 "$@"; }
+
+# Audio Sink is a *local* UUID. A paired/connected remote alone does not
+# establish a stereo audio service. Do not make the receiver discoverable
+# until BlueZ has accepted an A2DP Sink endpoint from BlueALSA.
+rx_sink_uuid() {
+    grep -Eiq '0000110b-0000-1000-8000-00805f9b34fb' "$1"
+}
+rx_source_uuid() {
+    grep -Eiq '0000110a-0000-1000-8000-00805f9b34fb' "$1"
+}
+rx_diag() {
+    # Bounded single-line protocol; no pairing PINs, link keys or raw agent log.
+    printf '%s\n' "$*" | tr -d '\r' | tr '\t' ' ' | tr -cd '[:print:]\n' | cut -c1-240 |
+        awk '{print "DIAG\t" $0}'
+}
+rx_adapter_snapshot() {
+    bt show > "$work/adapter" 2>&1 || :
+    grep -E '^[[:space:]]*(Controller |Name:|Alias:|Class:|Powered:|Discoverable:|Pairable:|UUID:)' "$work/adapter" |
+        head -n 24 | while IFS= read -r rx_line; do rx_diag "Adapter: $rx_line"; done
+}
+rx_log_errors() {
+    for rx_log in bluez-log audio-log; do
+        [ -r "$work/$rx_log" ] || continue
+        grep -Ei 'error|fail|a2dp|endpoint|register|not supported|unknown option|invalid option' "$work/$rx_log" |
+            tail -n 12 | while IFS= read -r rx_line; do rx_diag "$rx_log: $rx_line"; done
+    done
+}
+rx_bluealsa_ready() {
+    if run dbus-send --system --print-reply --reply-timeout=3000 --dest=org.freedesktop.DBus \
+        /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner string:org.bluealsa > "$work/connect-result" 2>&1 &&
+        grep -q 'boolean true' "$work/connect-result"; then return 0; fi
+    run bluealsa-cli list-pcms > "$work/pcm" 2>/dev/null
+}
+rx_wait_sink() {
+    rx_retry=0
+    while [ "$rx_retry" -lt 10 ]; do
+        kill -0 "$bluez" 2>/dev/null && kill -0 "$audio" 2>/dev/null || return 1
+        if bt show > "$work/adapter" 2>&1 && rx_sink_uuid "$work/adapter" &&
+            rx_bluealsa_ready; then
+            rx_diag 'Local Audio Sink UUID registered; BlueALSA D-Bus service available'
+            return 0
+        fi
+        rx_retry=$((rx_retry+1))
+        sleep 1
+    done
+    return 1
+}
+rx_start_audio() {
+    # First use the optional codecs the installed BlueALSA advertises. Fall
+    # back to plain SBC A2DP sink if the endpoints fail to register.
+    run bluealsa --help > "$result" 2>&1 || :
+    capabilities=$(awk 'tolower($1)=="a2dp-sink:" {print tolower($0)}' "$result")
+    set -- -S --device=hci0 --profile=a2dp-sink
+    case "$capabilities" in *aac*) set -- "$@" --codec=aac ;; esac
+    case "$capabilities" in *ldac*) set -- "$@" --codec=ldac ;; esac
+    rx_diag "Starting BlueALSA $*"
+    bluealsa "$@" </dev/null > "$work/audio-log" 2>&1 &
+    audio=$!
+    if rx_wait_sink; then return 0; fi
+    rx_adapter_snapshot; rx_log_errors
+    stop "$audio" || :; audio=
+    rx_diag 'Retrying A2DP sink with mandatory SBC only'
+    bluealsa -S --device=hci0 --profile=a2dp-sink --codec=sbc </dev/null > "$work/audio-log" 2>&1 &
+    audio=$!
+    rx_wait_sink
+}
+rx_start_stack() {
+    # The firmware's BlueZ fork accepts --mode=sink; if it does not register
+    # the service even though it remains alive, retry without the vendor flag.
+    for rx_variant in sink default; do
+        set -- -n --noplugin=sap --plugin=a2dp,avrcp
+        [ "$rx_variant" != sink ] || set -- "$@" --mode=sink
+        rx_diag "Starting bluetoothd $*"
+        /usr/project/bluetoothd "$@" </dev/null > "$work/bluez-log" 2>&1 &
+        bluez=$!
+        controller_try=0
+        while [ "$controller_try" -lt 8 ]; do
+            kill -0 "$bluez" 2>/dev/null || break
+            if bt show > "$work/adapter" 2>&1 && grep -q 'Controller ' "$work/adapter"; then
+                # Keep the pairing window closed while endpoints register.
+                if ! bt power on >&2; then break; fi
+                bt discoverable off >&2 || :
+                bt pairable off >&2 || :
+                if rx_start_audio; then
+                    # Temporary controller Class of Device: audio/rendering,
+                    # Audio/Video major class, loudspeaker minor class.
+                    if run hciconfig hci0 class 0x240414 > "$work/connect-result" 2>&1; then
+                        rx_diag 'Requested speaker Class of Device 0x240414'
+                    else
+                        rx_diag 'Controller class command unavailable'
+                    fi
+                    rx_adapter_snapshot
+                    return 0
+                fi
+                break
+            fi
+            controller_try=$((controller_try+1))
+            sleep 1
+        done
+        rx_adapter_snapshot; rx_log_errors
+        stop "$audio" || :; audio=
+        stop "$bluez" || :; bluez=
+        sleep 1
+    done
+    return 1
+}
 
 start() {
     patch=/lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd
@@ -74,45 +180,20 @@ start() {
     [ "$i" -lt 20 ] || fail 'Radio startup timed out'
     input=$work/input
     mkfifo "$input" || fail 'Bluetooth input unavailable'
-    btmode=source
-    [ "$mode" != receiver ] || btmode=sink
-    /usr/project/bluetoothd -n --noplugin=sap --plugin=a2dp,avrcp --mode="$btmode" </dev/null >&2 &
-    bluez=$!
     if [ "$mode" = receiver ]; then
-        sleep 1
-        # Some firmware builds use upstream BlueZ without the vendor --mode flag.
-        if ! kill -0 "$bluez" 2>/dev/null; then
-            wait "$bluez" 2>/dev/null || :
-            /usr/project/bluetoothd -n --noplugin=sap --plugin=a2dp,avrcp </dev/null >&2 &
-            bluez=$!
-        fi
+        emit STATUS 'Registering stereo audio sink'
+        rx_start_stack || fail 'Audio Sink service not registered'
+        return
     fi
+    /usr/project/bluetoothd -n --noplugin=sap --plugin=a2dp,avrcp --mode=source </dev/null >&2 &
+    bluez=$!
     i=0
     while [ "$i" -lt 8 ]; do
         kill -0 "$bluez" 2>/dev/null || fail 'Bluetooth service stopped'
         if bt show > "$result" && grep -q 'Controller ' "$result"; then
             bt power on >&2 || fail 'Cannot power up adapter'
-            if [ "$mode" = receiver ]; then
-                # Prefer optional codecs only if this exact binary advertises sink
-                # support. SBC is mandatory. Do not force a sample rate.
-                run bluealsa --help > "$result" 2>&1 || :
-                capabilities=$(awk 'tolower($1)=="a2dp-sink:" {print tolower($0)}' "$result")
-                set -- -S --device=hci0 -p a2dp-sink
-                case "$capabilities" in *aac*) set -- "$@" --codec=aac ;; esac
-                case "$capabilities" in *ldac*) set -- "$@" --codec=ldac ;; esac
-                bluealsa "$@" </dev/null >&2 &
-                audio=$!
-                sleep 1
-                if ! kill -0 "$audio" 2>/dev/null; then
-                    wait "$audio" 2>/dev/null || :
-                    bluealsa -S --device=hci0 -p a2dp-sink </dev/null >&2 &
-                    audio=$!
-                fi
-            else
-                # Headset mode is unchanged: voice audio gateway, no A2DP.
-                bluealsa -S --device=hci0 -p hfp-ag -p hsp-ag </dev/null >&2 &
-                audio=$!
-            fi
+            bluealsa -S --device=hci0 -p hfp-ag -p hsp-ag </dev/null >&2 &
+            audio=$!
             sleep 1
             kill -0 "$audio" 2>/dev/null || fail 'Bluetooth audio service failed'
             return
@@ -250,8 +331,9 @@ agent_prompts() {
     case "$chunk" in
         *'Authorize service '*'(yes/no)'*)
             # A2DP and AVRCP only, for the explicit receiver pairing window.
-            if printf '%s' "$chunk" | grep -Eiq 'Authorize service (0000110[abcef]-0000-1000-8000-00805f9b34fb)'; then
+            if printf '%s' "$chunk" | grep -Eiq 'Authorize service (0000110[abcdef]-0000-1000-8000-00805f9b34fb)'; then
                 printf 'yes\n' >&3
+                rx_diag 'Authorized A2DP/AVRCP service'
             else
                 printf 'no\n' >&3
             fi
@@ -271,13 +353,71 @@ receiver_hidden() {
         rm -f "$work/agent-input" "$work/agent-log"
     fi
 }
+# Return only device object paths with Connected=true. Do not ask other
+# paired devices to connect, and never initiate a connection to a new device.
+rx_connected_paths() {
+    awk '
+    /^[[:space:]]*object path "\/org\/bluez\/hci0\/dev_/ {
+        p=$0;sub(/^.*object path "/,"",p);sub(/".*$/,"",p);
+        if(p !~ /^\/org\/bluez\/hci0\/dev_[0123456789A-Fa-f][0123456789A-Fa-f](_[0123456789A-Fa-f][0123456789A-Fa-f])(_[0123456789A-Fa-f][0123456789A-Fa-f])(_[0123456789A-Fa-f][0123456789A-Fa-f])(_[0123456789A-Fa-f][0123456789A-Fa-f])(_[0123456789A-Fa-f][0123456789A-Fa-f])$/)p="";
+        next
+    }
+    /^[[:space:]]*object path "/ { p="";next }
+    /string "Connected"/ { test=1;next }
+    test && /variant/ { if(p!="" && /boolean true/)print p;test=0 }
+    ' "$1" | sort -u
+}
+rx_probe_link() {
+    run dbus-send --system --print-reply --reply-timeout=3000 --dest=org.bluez / org.freedesktop.DBus.ObjectManager.GetManagedObjects > "$work/objects" 2>&1 || return 0
+    rx_paths=$(rx_connected_paths "$work/objects")
+    if [ -z "$rx_paths" ]; then
+        if [ -n "$rx_observed" ]; then rx_diag 'No connected sender'; rx_observed=; rx_requested=; fi
+        return 0
+    fi
+    if [ "$(printf '%s\n' "$rx_paths" | wc -l)" -ne 1 ]; then
+        emit STATUS 'Disconnect extra senders'
+        return 0
+    fi
+    rx_dev=$rx_paths
+    rx_addr=$(printf '%s' "${rx_dev##*/dev_}" | tr '_' ':' | tr '[:lower:]' '[:upper:]')
+    bt info "$rx_addr" > "$work/remote-info" 2>&1 || return 0
+    grep -q 'Connected: yes' "$work/remote-info" || return 0
+    rx_source=no
+    if rx_source_uuid "$work/remote-info"; then rx_source=yes; fi
+    rx_signature="$rx_addr source=$rx_source"
+    if [ "$rx_signature" != "$rx_observed" ]; then
+        rx_observed=$rx_signature
+        rx_diag "Remote link connected; Audio Source UUID: $rx_source"
+        grep -E '^[[:space:]]*(Name:|Alias:|Class:|Paired:|Trusted:|Connected:|UUID:)' "$work/remote-info" |
+            head -n 20 | while IFS= read -r rx_line; do rx_diag "Sender: $rx_line"; done
+    fi
+    if [ "$rx_source" = yes ]; then emit STATUS 'Connected; waiting for stereo'
+    else emit STATUS 'Connected; no Audio Source UUID'; fi
+    if [ "$rx_source" = yes ] && [ "$rx_requested" != "$rx_dev" ]; then
+        rx_requested=$rx_dev
+        # ConnectProfile takes the remote Audio Source UUID (not local sink).
+        # This is a request for the profile on an existing user-selected link.
+        rx_diag 'Requesting A2DP Source profile on connected sender'
+        run dbus-send --system --print-reply --reply-timeout=4000 --dest=org.bluez "$rx_dev"             org.bluez.Device1.ConnectProfile string:0000110a-0000-1000-8000-00805f9b34fb > "$work/connect-result" 2>&1 || :
+        head -n 4 "$work/connect-result" | while IFS= read -r rx_line; do rx_diag "ConnectProfile: $rx_line"; done
+    fi
+    return 0
+}
 listen_receiver() {
-    emit STATUS 'Starting receiver'
+    emit STATUS 'Checking Audio Sink service'
+    if ! bt show > "$work/adapter" 2>&1 || ! rx_sink_uuid "$work/adapter"; then
+        rx_adapter_snapshot; rx_log_errors; emit ERROR 'Audio Sink UUID missing'; return
+    fi
     receiver_agent || { emit ERROR 'Pairing agent unavailable'; return; }
     bt pairable on >&2 && bt discoverable on >&2 || {
         receiver_hidden; emit ERROR 'Cannot enable discoverable mode'; return;
     }
-    emit STATUS 'Connect to DISC from sender'
+    rx_adapter_snapshot
+    if ! rx_sink_uuid "$work/adapter" || ! grep -Eq 'Discoverable:[[:space:]]+yes' "$work/adapter"; then
+        receiver_hidden; emit ERROR 'Audio Sink or discovery not active'; return
+    fi
+    emit STATUS 'Audio sink ready; pair from PC'
+    rx_observed= rx_requested=
     attempt=0
     while [ "$attempt" -lt 120 ]; do
         kill -0 "$audio" 2>/dev/null || fail 'Audio service stopped'
@@ -286,12 +426,14 @@ listen_receiver() {
         rc=$?
         if [ "$rc" -eq 2 ]; then emit STATUS 'Disconnect extra senders'
         elif [ "$rc" -eq 3 ]; then emit STATUS 'Need supported stereo PCM'
+        elif [ $((attempt%5)) -eq 0 ]; then rx_probe_link
         fi
         attempt=$((attempt+1))
         sleep 1
     done
+    rx_adapter_snapshot; rx_log_errors
     receiver_hidden
-    emit ERROR 'No stereo Bluetooth stream'
+    emit ERROR 'No stereo stream; remove and pair again'
 }
 check_receiver() {
     [ -n "$last" ] && [ "$1" = "$last" ] || { emit ERROR 'Bluetooth source not connected'; return; }

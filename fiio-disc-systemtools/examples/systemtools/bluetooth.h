@@ -13,6 +13,7 @@ typedef struct {
     uint64_t since;
     char connected[18],last[18],status[128],profiles[2048],pcm[128],mic_error[128],line[768];
     char format[16],codec[24],sender[101];
+    char diagnostics[12288];
     size_t length;
     int volume;
     BtRow rows[BT_ROWS];

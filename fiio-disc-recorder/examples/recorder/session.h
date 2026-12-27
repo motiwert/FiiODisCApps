@@ -357,7 +357,7 @@ static void poll_session(uint32_t now) {
         if (state==SAVED) redraw=true;
     }
     if(state==RECONNECT_DEVICE&&now-operation_at>75000u){cancel_headset_reconnect();return;}
-    if ((state==RX_WAIT&&now-operation_at>180000u) || ((state==FINDING || state==PAIRING || state==RECONNECTING || state==RX_CHECK) && now-operation_at>75000u)) {
+    if ((state==RX_WAIT&&now-operation_at>240000u) || ((state==FINDING || state==PAIRING || state==RECONNECTING || state==RX_CHECK) && now-operation_at>75000u)) {
         radio_off(); show(PROBLEM,"Bluetooth timed out");
     }
 }

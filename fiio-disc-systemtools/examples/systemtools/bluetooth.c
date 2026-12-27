@@ -50,7 +50,7 @@ static bool launch(Bluetooth *b){
     b->connected[0]=b->profiles[0]=0;
     if(b->receiver){
         b->rate=0;b->format[0]=b->codec[0]=b->sender[0]=b->pcm[0]=0;
-        b->mic_pending=b->mic_ready=false;b->mic_error[0]=0;
+        b->mic_pending=b->mic_ready=false;b->mic_error[0]=0;b->diagnostics[0]=0;
         status(b,"Starting receiver...");return command(b,"LISTEN",NULL);
     }
     bt_pref_load(b->root,b->last,&b->volume);
@@ -99,6 +99,19 @@ static void row(Bluetooth *b,char *s){
     b->rows[i].paired=!strcmp(paired,"paired");++b->revision;
 }
 static void rx_line(Bluetooth *b,const char *tag,char *payload){
+    if(!strcmp(tag,"DIAG")){
+        size_t n=strlen(b->diagnostics),len=strlen(payload);
+        if(n+len+2>sizeof b->diagnostics){
+            /* Keep recent evidence without dropping a partial protocol line. */
+            size_t drop=n+len+2-sizeof b->diagnostics;
+            char *next=strchr(b->diagnostics+drop,'\n');
+            if(next){++next;memmove(b->diagnostics,next,strlen(next)+1);}
+            else b->diagnostics[0]=0;
+            n=strlen(b->diagnostics);
+        }
+        snprintf(b->diagnostics+n,sizeof b->diagnostics-n,"%s\n",payload);
+        return;
+    }
     if(!strcmp(tag,"STATUS")){status(b,payload);return;}
     if(!strcmp(tag,"ERROR")){
         b->busy=false;status(b,payload);
@@ -177,7 +190,7 @@ void bt_poll(Bluetooth *b){
         }
     uint64_t elapsed=now()-b->since;
     if(b->stopping&&elapsed>=5000)kill(-b->pid,SIGKILL);
-    else if(b->busy&&!b->stopping&&elapsed>=(b->receiver?(b->mic_pending?75000:180000):65000)){
+    else if(b->busy&&!b->stopping&&elapsed>=(b->receiver?(b->mic_pending?75000:240000):65000)){
         if(b->reconnecting){b->reconnecting=false;b->restart=b->skip_resume=true;}
         stop(b,"Bluetooth operation timed out");
     }

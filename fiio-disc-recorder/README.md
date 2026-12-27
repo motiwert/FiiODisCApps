@@ -8,7 +8,7 @@ Recorder saves WAV files to the microSD card from either a Bluetooth headset mic
 
 **Test a short recording first.** The receiver mode has passed simulated connection and native WAV tests, but incoming Bluetooth pairing, codec negotiation and wired playback have not yet been verified on a physical DISC.
 
-When you tap **Headset mic**, Recorder first tries the last paired headset shared by the playback apps (`apps/.last-bt` on the TF card). Tap **Cancel** or wait for failure to search for another headset. A successful microphone connection updates the shared device; the separate stereo BT audio receiver is unchanged.
+When you tap **Headset mic**, Recorder first tries the last paired headset shared by the playback apps (`apps/.last-bt` on the TF card). Tap **Cancel** or wait for failure to search for another headset. A successful microphone connection updates the shared device; the separate stereo BT audio receiver does not change the shared headset preference.
 
 ## Install or update
 
@@ -29,7 +29,7 @@ The review buttons appear immediately after saving. To listen later, open **File
 
 ## Record incoming Bluetooth stereo audio
 
-1. Disconnect other Bluetooth sources from the DISC and choose **BT audio receiver** in Recorder. Do not start the stock Bluetooth receiver first; Recorder starts its own receiver session.
+1. Disconnect other Bluetooth sources from the DISC and choose **BT audio receiver** in Recorder. Do not start the stock Bluetooth receiver first; Recorder starts its own receiver session and confirms the Audio Sink service before allowing pairing. If the PC already paired in stock or another app mode, remove DISC from its Bluetooth devices and re-pair while Recorder is listening. For service-registration and sender diagnostics, use the System Tools Bluetooth receiver test, which shares the same receiver helper.
 2. On your phone or PC, open Bluetooth settings and pair or connect to the DISC. Start a brief audio stream if **AUDIO READY** does not appear yet.
 3. The ready screen displays the sender, codec, sample rate and bit depth. Tap **Record**, then play the audio you want to record.
 4. Tap **Stop & save**. The recording appears in **Recordings** with a unique `BT-…wav` filename. **Play wired** previews it through the DISC's headphone output (low fixed playback volume). Connect wired headphones before previewing. **Record again**, **Delete**, and **Done** work as in headset mode.

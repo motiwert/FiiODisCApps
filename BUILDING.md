@@ -46,7 +46,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 
 | Area | What the host tests check |
 | --- | --- |
-| System Tools | Simulated USB/ALSA scan and re-scan, capture enumeration, native PCM negotiation, partial reads, overrun recovery, sample levels, WAV and report integrity, cancellation, shared Bluetooth reconnect and discovery fallback, HFP/HSP PCM probing, incoming A2DP receiver native stereo PCM/WAV and 24-bit packing, USB role switch guards and restoration, USB-only capture, raw touch protocols, and UI navigation |
+| System Tools | Simulated USB/ALSA scan and re-scan, capture enumeration, native PCM negotiation, partial reads, overrun recovery, sample levels, WAV and report integrity, cancellation, shared Bluetooth reconnect and discovery fallback, HFP/HSP PCM probing, local Audio Sink UUID/service registration gate, connected-source profile request, receiver waiting-screen diagnostics, incoming A2DP receiver native stereo PCM/WAV and 24-bit packing, USB role switch guards and restoration, USB-only capture, raw touch protocols, and UI navigation |
 | Trainer | 592 pitch, cents and tempo combinations across ±12 semitones, ±50 cents and 25–400% speed, duration, stereo passthrough, control changes and restoring normal playback |
 | Visualizations (plasma) | Stereo bass/treble peaks, touch attraction, decay, animation rollover, hiding controls, four-mode switching without playback restart, FFT frequency and amplitude at six sample rates, spectrogram history, stereo scope and silence |
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |

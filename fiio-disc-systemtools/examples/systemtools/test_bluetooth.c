@@ -56,12 +56,12 @@ int main(void){
           "trap 'exit 0' TERM\n"
           "while read -r op addr rest; do\n"
           "case $op in\n"
-          "LISTEN) if [ -f rx-wait ]; then sleep 30; fi; printf 'STATUS\\tConnect to DISC from sender\\nRECEIVER\\t" ADDRESS "\\t" RX_SOURCE "\\t44100\\tS16_LE\\tSBC\\tTest sender\\n';;\n"
+          "LISTEN) printf 'DIAG\\tLocal Audio Sink UUID registered\\nSTATUS\\tAudio sink ready; pair from PC\\n'; if [ -f rx-wait ]; then sleep 30; fi; printf 'RECEIVER\\t" ADDRESS "\\t" RX_SOURCE "\\t44100\\tS16_LE\\tSBC\\tTest sender\\n';;\n"
           "CHECK) if [ -f rx-fail ]; then printf 'ERROR\\tBluetooth source not ready\\n'; else printf 'RECEIVER\\t" ADDRESS "\\t" RX_SOURCE "\\t48000\\tS24_LE\\tAAC\\tTest sender\\n'; fi;;\n"
           "esac; done\n",f);
     fclose(f);
     Bluetooth r;bt_init(&r,root,"./mock-receiver.sh");
-    assert(rx_start(&r));idle(&r);assert(!strcmp(r.connected,ADDRESS)&&r.rate==44100&&!strcmp(r.codec,"SBC"));
+    assert(rx_start(&r));idle(&r);assert(!strcmp(r.connected,ADDRESS)&&r.rate==44100&&!strcmp(r.codec,"SBC")&&strstr(r.diagnostics,"Local Audio Sink UUID registered"));
     assert(rx_check(&r));idle(&r);assert(r.mic_ready&&r.rate==48000&&!strcmp(r.format,"S24_LE"));
     capture_init_rx(&cap,r.pcm,r.rate,r.format,r.codec,root,true);capture_run_bt(&cap);
     assert(atomic_load(&cap.done)&&atomic_load(&cap.frames)==480000&&atomic_load(&cap.channels)==2&&atomic_load(&cap.bits)==24);

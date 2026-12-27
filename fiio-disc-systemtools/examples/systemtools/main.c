@@ -137,6 +137,7 @@ static void save(void)
     if(rx.receiver)report_add(&report,"\nBluetooth receiver status: %s\nSender: %s (%s)\nPCM: %s\nCodec: %s; %u Hz; stereo; %s\n",
         rx.status,rx.sender[0]?rx.sender:"none",rx.connected[0]?rx.connected:"not connected",
         rx.pcm[0]?rx.pcm:"none",rx.codec[0]?rx.codec:"unknown",rx.rate,rx.format[0]?rx.format:"unknown");
+    if(rx.diagnostics[0])report_add(&report,"\nReceiver service diagnostics:\n%s",rx.diagnostics);
     if(usb_role.path[0]||usb_role.message[0])usb_role_probe(&usb_role,SCAN_ROOT);
     if(usb_role.path[0]||usb_role.message[0])report_add(&report,"\nUSB host test: %s; role %s; previous role %s; temporary override %s\n",
         usb_role.message[0]?usb_role.message:"not changed",usb_role.role,usb_role.original[0]?usb_role.original:"not saved",usb_role.changed?"active":"no");
@@ -373,8 +374,10 @@ static void draw(void)
         label("Bluetooth receiver",0,-86,274,MINT,false);
         label(start_rx_pending?"Switching Bluetooth mode...":rx.status,0,-49,280,WHITE,true);
         if(start_rx_pending||rx.busy){
-            label("Select DISC on your sending device, then play audio.",0,5,268,WHITE,true);
-            button("Cancel",0,99,204,49,BACK,PANEL);
+            label("If already paired, remove DISC on the computer and pair again.",0,0,268,WHITE,true);
+            button("Save report",0,57,224,46,SAVE,MINT);
+            button("Cancel",0,108,182,43,BACK,PANEL);
+            if(notice[0])label(notice,0,149,183,GOLD,true);
         }else if(rx.connected[0]&&rx.pid){
             snprintf(text,sizeof text,"%.34s\n%s / %u Hz / stereo",rx.sender,rx.codec,rx.rate);
             label(text,0,-12,270,GOLD,true);
