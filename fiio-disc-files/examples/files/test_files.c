@@ -1,6 +1,11 @@
 #define main device_main
 static char card[]="disc-files-XXXXXX";
 #define ROOT card
+#define FILES_TEST_CARD 1
+static char linux_root[]="/tmp/disc-system-XXXXXX";
+static char linux_data[4096];
+#define SYSTEM_ROOT linux_root
+#define SYSTEM_DATA linux_data
 #include <unistd.h>
 static ssize_t test_read(int fd,void *buf,size_t size);
 #define read test_read
@@ -218,6 +223,105 @@ static void tag_cases(void){
     assert(decode_text(&tmp,(const unsigned char*)"\2\5\320",3)&&!strcmp(tmp.value,"א"));
     puts("MP3 ID3v2.3/v2.4, tag creation, Unicode, cover art, cancellation and audio preservation passed");
 }
+
+static void await_copy(void){
+    assert(running);
+    while(running){poll_job();usleep(1000);}
+    if(dirty)draw();
+}
+static int find_entry(const char *name){
+    for(size_t i=0;i<list.count;i++)if(!strcmp(leaf(list.entries[i].path),name))return (int)i;
+    assert(!"missing entry");return -1;
+}
+static void select_action(const char *name){
+    int i=find_entry(name);first=(size_t)i;draw();tap(MORE+i-(int)first);
+    assert(screen==ACTIONS&&!strcmp(leaf(list.entries[selected].path),name));
+}
+static void system_cases(void){
+    int root_check=pinned_path("/","/"),proc_check=pinned_path("/","/proc");
+    assert(root_check>=0&&proc_check>=0&&virtual_filesystem(proc_check));
+    if(fd_mount_id(root_check)&&fd_mount_id(proc_check))assert(fd_mount_id(root_check)!=fd_mount_id(proc_check));
+    close(root_check);close(proc_check);
+    assert(mkdtemp(linux_root));
+    char usr[PATH_MAX],etc[PATH_MAX],file[PATH_MAX],folder[PATH_MAX],sub[PATH_MAX];
+    char dest[PATH_MAX],link[PATH_MAX],tmp[PATH_MAX];
+    assert(!join(usr,linux_root,"usr")&&!mkdir(usr,0700));
+    assert(!join(linux_data,usr,"data")&&!mkdir(linux_data,0700));
+    assert(!join(etc,linux_root,"etc")&&!mkdir(etc,0700));
+    assert(!join(file,etc,"settings.conf"));strcpy(source,file);write_text("original system settings\n");
+    assert(!join(folder,linux_data,"config")&&!mkdir(folder,0700));
+    assert(!join(sub,folder,"nested")&&!mkdir(sub,0700));
+    assert(!join(tmp,sub,"data.txt"));strcpy(source,tmp);write_text("nested system file\n");
+    assert(!join(tmp,folder,"hidden"));strcpy(source,tmp);write_text("system file\n");
+    assert(!join(tmp,folder,".secret"));strcpy(source,tmp);write_text("hidden file\n");
+    assert(snprintf(tmp,sizeof tmp,"%s/named:bad",folder)>0);strcpy(source,tmp);write_text("invalid FAT name\n");
+    assert(!join(tmp,folder,"pipe")&&!mkfifo(tmp,0600));
+    assert(!join(link,folder,"linked")&&!symlink(file,link));
+    assert(!join(tmp,linux_root,"alias")&&!symlink(usr,tmp));
+    assert(!join(tmp,linux_root,"proc")&&!mkdir(tmp,0700));
+    assert(!join(dest,tmp,"virtual.txt"));strcpy(source,dest);write_text("virtual file\n");
+    assert(system_read_fd(dest)<0&&errno==EPERM);
+    assert(!system_copyable(dest)&&!system_copyable(linux_root));
+    int fd=system_read_fd(file);assert(fd>=0);char buffer[65]={0};
+    assert(read(fd,buffer,sizeof buffer)>0&&!strcmp(buffer,"original system settings\n"));close(fd);
+    assert(system_read_fd(link)<0&&errno==EPERM);
+    assert(snprintf(tmp,sizeof tmp,"%s/alias/data",linux_root)>0);
+    assert(pinned_path(linux_root,tmp)<0);
+    // Storage-level mutation guards remain TF-only, regardless of UI mode.
+    assert(apply(RENAME,file,ROOT,"MustNotMove",dest)==EINVAL);
+    assert(apply(MOVE,file,ROOT,"MustNotMove",dest)==EINVAL);
+    assert(apply(NEW_DIR,"",etc,"MustNotCreate",dest)==EINVAL);
+    assert(apply(COPY,file,ROOT,"NotNormalCopy",dest)==EINVAL);
+    assert(apply(SYSTEM_COPY,file,etc,"MustNotWrite",dest)==EINVAL);
+    assert(apply(SYSTEM_COPY,link,ROOT,"LinkCopy",dest)==EPERM);
+    assert(!join(tmp,ROOT,"destination-link")&&!symlink(etc,tmp));
+    assert(apply(SYSTEM_COPY,file,tmp,"MustNotWrite",dest)==EPERM);
+    assert(!join(tmp,etc,"MustNotCreate")&&access(tmp,F_OK)<0);
+    struct stat before,after;assert(!stat(file,&before));
+    // Enter system files from the ordinary TF UI; navigate, view, and copy.
+    reload_mode(ROOT,NULL,false);draw();tap(TOOLS_BTN);tap(SYSTEM_BTN);
+    assert(system_mode&&!strcmp(list.dir,linux_root));snap("system-root.ppm");
+    select_action("alias");tap(LINK_TARGET);assert(system_mode&&!strcmp(list.dir,usr));
+    tap(UP);assert(!strcmp(list.dir,linux_root));
+    select_action("etc");tap(ENTER);assert(system_mode&&!strcmp(list.dir,etc));
+    select_action("settings.conf");snap("system-actions.ppm");tap(READ);assert(screen==READER);
+    strcpy(source,file);bool more;assert(!text_chunk(buffer,60,0,&more)&&!more&&!strcmp(buffer,"original system settings\n"));
+    tap(BACK);tap(COPY_BTN);assert(!system_mode&&!strcmp(list.dir,ROOT)&&clipop==SYSTEM_COPY&&!strcmp(clip,file));
+    tap(PASTE);assert(op==SYSTEM_COPY&&!strcmp(namebuf,"settings.conf"));
+    tap(SAVE);await_copy();assert(screen==HOME&&!*clip);
+    assert(!join(dest,ROOT,"settings.conf"));
+    assert(!stat(file,&after)&&same_item(&before,&after));
+    fd=open(dest,O_RDONLY);assert(fd>=0);memset(buffer,0,sizeof buffer);
+    assert(read(fd,buffer,sizeof buffer)>0&&!strcmp(buffer,"original system settings\n"));close(fd);
+    // No overwrite, cancellation, short read and source unchanged.
+    assert(apply(SYSTEM_COPY,file,ROOT,"settings.conf",dest)==EEXIST);
+    atomic_store(&cancel_copy,true);
+    assert(apply(SYSTEM_COPY,file,ROOT,"CanceledSystem",dest)==ECANCELED&&access(dest,F_OK)<0);
+    atomic_store(&cancel_copy,false);fault=SHORT_SOURCE;
+    assert(apply(SYSTEM_COPY,file,ROOT,"ShortSystem",dest)==EIO&&access(dest,F_OK)<0);fault=NORMAL;
+    // Persistent data shortcut, folder copy skipping links and special nodes.
+    tap(TOOLS_BTN);tap(DATA_BTN);assert(system_mode&&!strcmp(list.dir,linux_data));
+    select_action("config");tap(COPY_BTN);assert(!system_mode&&clipop==SYSTEM_COPY);
+    tap(PASTE);assert(!strcmp(namebuf,"config"));tap(SAVE);await_copy();
+    assert(screen==ALERT&&system_skipped==3&&strstr(message,"3 entries"));tap(DISMISS);
+    assert(!join(dest,ROOT,"config")&&!join(tmp,dest,"nested")&&!join(link,tmp,"data.txt")&&!access(link,F_OK));
+    assert(!join(tmp,dest,".secret")&&!access(tmp,F_OK));
+    assert(!join(tmp,dest,"linked")&&access(tmp,F_OK)<0);
+    assert(!join(tmp,dest,"pipe")&&access(tmp,F_OK)<0);
+    assert(snprintf(tmp,sizeof tmp,"%s/named:bad",dest)>0&&access(tmp,F_OK)<0);
+    assert(!stat(file,&after)&&same_item(&before,&after));
+    // Source selection remains on clipboard while navigating TF dirs.
+    tap(TOOLS_BTN);tap(SYSTEM_BTN);select_action("etc");tap(ENTER);
+    select_action("settings.conf");tap(COPY_BTN);assert(!system_mode&&clipop==SYSTEM_COPY);
+    select_action("config");tap(ENTER);assert(!system_mode&&strstr(list.dir,"/config")&&*clip);
+    tap(PASTE);tap(SAVE);await_copy();assert(screen==HOME&&!*clip);
+    assert(!join(tmp,list.dir,"settings.conf")&&!access(tmp,F_OK));
+    tap(TOOLS_BTN);tap(DATA_BTN);assert(system_mode);tap(UP);assert(!strcmp(list.dir,usr));
+    tap(UP);assert(!strcmp(list.dir,linux_root));
+    tap(TOOLS_BTN);tap(ROOT_BTN);assert(!system_mode&&!strcmp(list.dir,ROOT));
+    puts("System read-only navigation, persistent shortcut, links, guarded copying, no overwrite and special-entry filtering passed");
+}
+
 int main(){
  lv_init();lv_disp_draw_buf_t buf;lv_disp_draw_buf_init(&buf,pixels,NULL,360*360);
  lv_disp_drv_t d;lv_disp_drv_init(&d);d.draw_buf=&buf;d.hor_res=d.ver_res=360;d.flush_cb=flush;d.full_refresh=1;lv_disp_t *display=lv_disp_drv_register(&d);assert(display);
@@ -282,6 +386,7 @@ int main(){
  preview_cases();
  delete_cases();
  tag_cases();
+ system_cases();
  edit_name(NEW_DIR,"");draw();
  px=75;step(1,180);px=125;step(1,180);px=185;step(1,180);
  px=255;step(1,180);step(0,180);assert(!done&&screen==EDIT&&lv_obj_get_x(lv_scr_act())==0);

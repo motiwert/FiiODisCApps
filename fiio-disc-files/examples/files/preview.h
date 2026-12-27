@@ -100,10 +100,10 @@ static int decode_image(const unsigned char *data,int size){
              info.type==STBI_type_gif?"   First frame":"");
     return 0;
 }
-static int load_preview(const char *path){
-    int err=check_path(path);
+static int load_preview_mode(const char *path,bool readonly){
+    int err=readonly?0:check_path(path);
     if(err)return err;
-    int fd=open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    int fd=readonly?system_read_fd(path):open(path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return errno;
     struct stat st;
     unsigned char *data=NULL;
@@ -125,3 +125,5 @@ static int load_preview(const char *path){
     free(data);
     return err;
 }
+
+static int load_preview(const char *path){return load_preview_mode(path,false);}

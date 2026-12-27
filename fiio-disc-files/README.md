@@ -6,6 +6,14 @@
 
 Extract the ZIP to your card root and select `apps/files/app.json` in the DISC File Browser. Back up your card before using Files for the first time.
 
+## Browse system files (read-only)
+
+![Read-only system browser and copy action on simulated displays](System-Files.png)
+
+Open **Tools → System /** for the Linux root filesystem, or **Tools → /usr/data** for internal persistent storage. The `RO` indicator identifies read-only mode. Browse folders normally and preview ordinary text or image files. To export a file or folder, choose **… → Copy to TF**, navigate to the destination on the TF card, tap **Paste copy** and confirm the name. Use **TF card** to return to ordinary card browsing.
+
+The app never edits or deletes system files. Folder copies skip links, special files, nested mounts and names that cannot be copied to FAT. Live kernel/device files under `/proc`, `/sys` and `/dev` are listed for inspection but are not opened or copied. See the [detailed system browser guide](examples/files/README.md#browse-internal-system-files-read-only).
+
 ## Edit MP3 tags
 
 ![MP3 tag screen with edited artist and track fields](MP3-tags.png)

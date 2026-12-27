@@ -89,7 +89,7 @@ static Tags tags;
 static int tag_page,tag_index;
 static struct stat pending_delete;
 static enum view previous_view;
-static bool dirty,running;
+static bool dirty,running,system_mode;
 static pthread_t task;
 static atomic_bool finished;
 static int result,layout;
@@ -98,20 +98,25 @@ static off_t position;
 static const char *layouts[]={"abcdefghijklmnopqrstuvwxyz._","ABCDEFGHIJKLMNOPQRSTUVWXYZ._","1234567890-_.,()[]+!@#$%&='~","אבגדהוזחטיכלמנסעפצקרשתךםןףץ."};
 enum {EXIT=1,UP,BACK,TOOLS_BTN,PASTE,MKDIR,PREV,NEXT,ENTER,READ,RENAME_BTN,COPY_BTN,MOVE_BTN,
       SAVE,MODE,SPACE,ERASE,CLEAR,CANCEL,ROOT_BTN,REFRESH,CLEAR_CLIP,DISMISS,
-      DELETE_BTN,DELETE_OK,VIEW_IMAGE,EDIT_TAGS,SAVE_TAGS,TAG_ROW=40,ROW=50,MORE=60,KEY=100};
+      DELETE_BTN,DELETE_OK,VIEW_IMAGE,EDIT_TAGS,SAVE_TAGS,SYSTEM_BTN,DATA_BTN,COPY_CURRENT,LINK_TARGET,TAG_ROW=40,ROW=50,MORE=60,KEY=100};
 static void event(lv_event_t*);
 static void show(enum view v){screen=v;dirty=true;}
 static void alert(const char *s){
     snprintf(message,sizeof message,"%s",s);
     previous_view=screen;show(ALERT);
 }
-static void reload(const char *path,const char *focus){
-    if(check_path(path)||!scan(&list,path)){alert("Cannot read folder");return;}
+static bool reload_mode(const char *path,const char *focus,bool readonly){
+    if(readonly?!scan_system_path(&list,path):(check_path(path)||!scan(&list,path))){
+        alert("Cannot read folder");return false;
+    }
+    system_mode=readonly;
     first=0;
     if(focus)for(size_t i=0;i<list.count;i++)
         if(!strcmp(focus,list.entries[i].path)){first=i/4*4;break;}
-    show(HOME);
+    show(HOME);return true;
 }
+static void reload(const char *path,const char *focus){reload_mode(path,focus,system_mode);}
+static bool copy_operation(void){return op==COPY||op==SYSTEM_COPY;}
 static void *work(void *unused){
     (void)unused;
     result=op==WRITE_TAGS?save_tags(source,&tags):apply(op,source,list.dir,namebuf,target);
@@ -120,7 +125,7 @@ static void *work(void *unused){
 }
 static void *load_image(void *unused){
     (void)unused;
-    result=load_preview(source);
+    result=system_mode?load_preview_mode(source,true):load_preview(source);
     atomic_store(&finished,true);
     return NULL;
 }
@@ -149,7 +154,7 @@ static void open_tags(const char *path){
 static void poll_job(void){
     if(!running)return;
     if(!atomic_load(&finished)){
-        if((op==COPY||op==WRITE_TAGS)&&screen==BUSY&&!dirty)
+        if((copy_operation()||op==WRITE_TAGS)&&screen==BUSY&&!dirty)
             lv_label_set_text_fmt(progress,"%u MiB",atomic_load(&copied_kib)/1024);
         return;
     }
@@ -171,10 +176,14 @@ static void poll_job(void){
     }
     if(result){
         show(EDIT);
-        alert(partial?"Incomplete folder copy.\nOriginal unchanged.":result==EEXIST?"Name already exists":result==EINVAL?"Invalid name or destination":strerror(result));
+        alert(partial?"Incomplete folder copy.\nOriginal unchanged.":result==EEXIST?"Name already exists":result==ENODEV?"TF card is not mounted":result==EINVAL?"Invalid name or destination":strerror(result));
     }else{
-        if(op==MOVE||op==RENAME)clip[0]=0;
+        if(op==MOVE||op==RENAME||op==SYSTEM_COPY)clip[0]=0;
         show(HOME);reload(list.dir,target);
+        if(op==SYSTEM_COPY&&system_skipped&&screen==HOME){
+            char note[100];snprintf(note,sizeof note,"Copied to TF.\n%u entries skipped.",system_skipped);
+            alert(note);
+        }
     }
 }
 static void edit_name(enum operation what,const char *path){
@@ -182,9 +191,9 @@ static void edit_name(enum operation what,const char *path){
     strcpy(namebuf,*path?leaf(path):"");show(EDIT);
 }
 static int text_chunk(char *text,size_t size,off_t offset,bool *more){
-    int err=check_path(source);
+    int err=system_mode?0:check_path(source);
     if(err)return err;
-    int fd=open(source,O_RDONLY|O_NOFOLLOW);
+    int fd=system_mode?system_read_fd(source):open(source,O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     if(fd<0)return errno;
     // Finish any character that starts on this page. One extra byte tells
     // us whether there is really another page after that character.
@@ -230,9 +239,31 @@ static bool text_file(const char *name){
     return false;
 }
 #define CHUNK 1024
+static void copy_to_tf(const char *path){
+    if(!system_copyable(path)){alert("Cannot copy this system entry");return;}
+    char saved[PATH_MAX];strcpy(saved,path);
+    if(!reload_mode(ROOT,NULL,false))return;
+    strcpy(clip,saved);clipop=SYSTEM_COPY;
+}
+static bool regular_entry(Entry e){return S_ISREG(e.mode);}
+static void follow_link(const char *path){
+    char resolved[PATH_MAX];int err=system_realpath(path,resolved);
+    if(err){alert("Cannot resolve link");return;}
+    struct stat st;
+    if(lstat(resolved,&st)){alert("Link target unavailable");return;}
+    if(S_ISDIR(st.st_mode)){reload(resolved,NULL);return;}
+    char parent[PATH_MAX];strcpy(parent,resolved);
+    char *slash=strrchr(parent,'/');
+    if(!slash){alert("Link target unavailable");return;}
+    if(slash==parent)slash[1]=0;else *slash=0;
+    reload(parent,resolved);
+}
 static void event(lv_event_t *ev){
     if(dirty)return;
     int id=(intptr_t)lv_event_get_user_data(ev);
+    if(system_mode&&(id==MKDIR||id==PASTE||id==RENAME_BTN||id==MOVE_BTN||id==DELETE_BTN||
+       id==DELETE_OK||id==EDIT_TAGS||id==SAVE_TAGS||id==SAVE||id>=KEY||
+       (id>=TAG_ROW&&id<ROW)))return;
     if(id>=KEY){
         const char *key=lv_label_get_text(lv_obj_get_child(lv_event_get_target(ev),0));
         lv_textarea_add_text(field,key);return;
@@ -242,9 +273,9 @@ static void event(lv_event_t *ev){
         selected=first+id%10;
         Entry e=list.entries[selected];
         if(id<MORE&&e.folder)reload(e.path,NULL);
-        else if(id<MORE&&image_file(leaf(e.path)))open_image(e.path);
-        else if(id<MORE&&mp3_file(leaf(e.path)))open_tags(e.path);
-        else if(id<MORE && text_file(leaf(e.path))){
+        else if(id<MORE&&(!system_mode||(regular_entry(e)&&!kernel_path(e.path)))&&image_file(leaf(e.path)))open_image(e.path);
+        else if(id<MORE&&!system_mode&&mp3_file(leaf(e.path)))open_tags(e.path);
+        else if(id<MORE&&(!system_mode||(regular_entry(e)&&!kernel_path(e.path)))&&text_file(leaf(e.path))){
             strcpy(source,e.path);position=0;show(READER);
         }else show(ACTIONS);
         return;
@@ -267,10 +298,18 @@ static void event(lv_event_t *ev){
     case UP:{
         char parent[PATH_MAX],old[PATH_MAX];
         strcpy(old,list.dir);strcpy(parent,old);
-        if(strcmp(parent,ROOT))*strrchr(parent,'/')=0;
+        const char *root=system_mode?SYSTEM_ROOT:ROOT;
+        if(strcmp(parent,root)){char *slash=strrchr(parent,'/');if(!slash)break;
+            if(slash==parent)slash[1]=0;else *slash=0;}
         reload(parent,old);break;}
     case TOOLS_BTN:show(TOOLS);break;
-    case ROOT_BTN:reload(ROOT,NULL);break;
+    case ROOT_BTN:reload_mode(ROOT,NULL,false);break;
+    case SYSTEM_BTN:reload_mode(SYSTEM_ROOT,NULL,true);break;
+    case DATA_BTN:{char resolved[PATH_MAX];
+        if(system_realpath(SYSTEM_DATA,resolved)){alert("/usr/data unavailable");break;}
+        reload_mode(resolved,NULL,true);break;}
+    case COPY_CURRENT:if(system_mode)copy_to_tf(list.dir);break;
+    case LINK_TARGET:if(system_mode&&screen==ACTIONS&&selected<list.count)follow_link(list.entries[selected].path);break;
     case CLEAR_CLIP:clip[0]=0;show(HOME);break;
     case REFRESH:reload(list.dir,NULL);break;
     case PREV:case NEXT:
@@ -285,8 +324,10 @@ static void event(lv_event_t *ev){
         if(screen!=TAGS||!tags_changed(&tags))break;
         atomic_store(&cancel_copy,false);atomic_store(&copied_kib,0);
         start_job(BUSY);break;
-    case READ:strcpy(source,list.entries[selected].path);position=0;show(READER);break;
+    case READ:if(system_mode&&(!regular_entry(list.entries[selected])||kernel_path(list.entries[selected].path)))break;
+        strcpy(source,list.entries[selected].path);position=0;show(READER);break;
     case COPY_BTN:case MOVE_BTN:
+        if(system_mode){if(id==COPY_BTN&&screen==ACTIONS&&selected<list.count)copy_to_tf(list.entries[selected].path);break;}
         strcpy(clip,list.entries[selected].path);clipop=id==COPY_BTN?COPY:MOVE;show(HOME);break;
     case RENAME_BTN:edit_name(RENAME,list.entries[selected].path);break;
     case DELETE_BTN:{
@@ -360,19 +401,22 @@ static void paint_files(void){
         Entry e=list.entries[first+i];
         lv_label_set_text(names[i],leaf(e.path));
         lv_label_set_text(symbols[i],e.folder?LV_SYMBOL_DIRECTORY:
+                          system_mode&&S_ISLNK(e.mode)?LV_SYMBOL_RIGHT:
+                          system_mode&&!S_ISREG(e.mode)?LV_SYMBOL_WARNING:
                           image_file(leaf(e.path))?LV_SYMBOL_IMAGE:
                           mp3_file(leaf(e.path))?LV_SYMBOL_AUDIO:LV_SYMBOL_FILE);
         lv_obj_set_style_text_color(symbols[i],lv_color_hex(e.folder?GOLD:MINT),0);
     }
-    if(list.count)lv_label_set_text_fmt(range_label,"%d-%d / %d  |  Right: exit",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
-    else lv_label_set_text(range_label,"Swipe right to exit");
+    if(list.count)lv_label_set_text_fmt(range_label,"%s%d-%d / %d  |  Right: exit",system_mode?"RO  ":"",(int)first+1,(int)(first+4<list.count?first+4:list.count),(int)list.count);
+    else lv_label_set_text(range_label,system_mode?"Read-only | Right: exit":"Swipe right to exit");
     place_rows();
 }
 static void home(void){
     item(LV_SYMBOL_LIST " Tools",-52,-129,100,46,TOOLS_BTN,PANEL,false);
-    if(strcmp(list.dir,ROOT))item(LV_SYMBOL_UP " Up",52,-129,92,46,UP,PANEL,false);
+    if(strcmp(list.dir,system_mode?SYSTEM_ROOT:ROOT))item(LV_SYMBOL_UP " Up",52,-129,92,46,UP,PANEL,false);
     else item(LV_SYMBOL_HOME,52,-129,92,46,REFRESH,PANEL,false);
-    title(!strcmp(list.dir,ROOT)?"TF card":leaf(list.dir),-92);
+    if(system_mode){char path[PATH_MAX+8];snprintf(path,sizeof path,"RO /%s",relative_to(list.dir,SYSTEM_ROOT));title(path,-92);}
+    else title(!strcmp(list.dir,ROOT)?"TF card":leaf(list.dir),-92);
     begin_list(8,44,&first,&list.count,paint_files);
     for(int i=0;i<5;i++){
         lv_obj_t *l=names[i]=item("",-24,0,234,42,ROW+i,PANEL,false);
@@ -388,11 +432,12 @@ static void home(void){
     if(!list.count)title("Empty folder",0);
     range_label=item("",0,103,234,0,0,WHITE,true);
     paint_files();
-    if(*clip)item(clipop==MOVE?"Move here":"Paste",0,141,150,44,PASTE,MINT,false);
+    if(system_mode)item("TF card",0,141,150,44,ROOT_BTN,MINT,false);
+    else if(*clip)item(clipop==MOVE?"Move here":clipop==SYSTEM_COPY?"Paste copy":"Paste",0,141,166,44,PASTE,MINT,false);
     else item("+ Folder",0,141,144,44,MKDIR,MINT,false);
 }
 static void editor(void){
-    const char *labels[]={"Create","Rename","Paste","Move","Done"};
+    const char *labels[]={"Create","Rename","Paste","Move","Done","Paste"};
     item("Back",-56,-129,76,42,BACK,PANEL,false);
     item(labels[op],45,-129,110,42,SAVE,MINT,false);
     field=lv_textarea_create(lv_scr_act());lv_textarea_set_one_line(field,true);
@@ -462,31 +507,51 @@ static void draw(void){
     switch(screen){
     case HOME:home();break;
     case TOOLS:{
-        back();title("Folder tools",-86);
+        back();title(system_mode?"System files (RO)":"Folder tools",-86);
         struct statvfs v;
-        if(!statvfs(list.dir,&v)){
+        if(!system_mode&&!statvfs(list.dir,&v)){
             snprintf(info,sizeof info,"%u items   %llu MiB free",(unsigned)list.count,
                 (unsigned long long)v.f_bavail*v.f_frsize/1048576);
             item(info,0,-55,275,0,0,WHITE,true);
-        }
-        item("+ New folder",0,-10,226,54,MKDIR,MINT,false);
-        item("TF root",-65,44,126,52,ROOT_BTN,PANEL,false);
-        item("Refresh",65,44,126,52,REFRESH,PANEL,false);
-        if(*clip){
-            item(leaf(clip),0,90,245,0,0,GOLD,true);
-            item("Clear clipboard",0,131,178,46,CLEAR_CLIP,PANEL,true);
-        }
+        }else item(system_mode?"Read-only": "Choose storage",0,-55,248,0,0,GOLD,true);
+        item("TF card",-65,-9,126,48,ROOT_BTN,MINT,false);
+        item("System /",65,-9,126,48,SYSTEM_BTN,PANEL,false);
+        item("/usr/data",-65,45,126,48,DATA_BTN,PANEL,false);
+        item("Refresh",65,45,126,48,REFRESH,PANEL,false);
+        if(!system_mode)item("+ New folder",0,99,204,46,MKDIR,PANEL,false);
+        else if(system_copyable(list.dir))item("Copy folder",0,99,204,46,COPY_CURRENT,MINT,false);
+        if(*clip)item("Clear clipboard",0,144,166,36,CLEAR_CLIP,PANEL,true);
         break;}
     case ACTIONS:{
         Entry e=list.entries[selected];
         back();title(leaf(e.path),-85);
         struct stat st;
-        if(!lstat(e.path,&st)){
+        if(!(system_mode&&S_ISLNK(e.mode))&&!lstat(e.path,&st)){
             struct tm when;localtime_r(&st.st_mtime,&when);
             char date[32];strftime(date,sizeof date,"%Y-%m-%d  %H:%M",&when);
             if(e.folder)snprintf(info,sizeof info,"Folder   %s",date);
             else snprintf(info,sizeof info,"%lld bytes   %s",(long long)st.st_size,date);
             item(info,0,-54,288,0,0,WHITE,true);
+        }
+        if(system_mode){
+            if(S_ISLNK(e.mode)){
+                char link[PATH_MAX];
+                if(link_description(e.path,link,sizeof link))strcpy(link,"Link target unavailable");
+                item("Symbolic link (RO)",0,-53,270,0,0,GOLD,true);
+                item(link,0,-14,280,0,0,WHITE,true);
+                item("Locate target",0,47,236,54,LINK_TARGET,PANEL,false);
+            }else if(!e.folder&&!regular_entry(e)){
+                item("Special entry (RO)",0,-12,272,0,0,GOLD,false);
+                item("Metadata only",0,34,246,0,0,WHITE,true);
+            }else{
+                if(e.folder)item("Open folder",0,-9,242,54,ENTER,PANEL,false);
+                else if(!kernel_path(e.path))item(image_file(leaf(e.path))?"View image":"View text",0,-9,242,54,
+                    image_file(leaf(e.path))?VIEW_IMAGE:READ,PANEL,false);
+                if(system_copyable(e.path))item("Copy to TF",0,59,244,56,COPY_BTN,MINT,false);
+                else item("Copy not available",0,59,252,0,0,GOLD,true);
+            }
+            item("Read-only system files",0,118,225,0,0,GOLD,true);
+            break;
         }
         if(!e.folder&&image_file(leaf(e.path)))
             item("View image",0,-9,242,54,VIEW_IMAGE,MINT,false);
@@ -522,9 +587,9 @@ static void draw(void){
         item(dimensions,0,145,180,0,0,WHITE,true);
         break;}
     case BUSY:
-        title(op==COPY?"Copying...":op==WRITE_TAGS?"Saving tags...":"Saving...",-60);
+        title(copy_operation()?"Copying...":op==WRITE_TAGS?"Saving tags...":"Saving...",-60);
         item(op==WRITE_TAGS?leaf(source):namebuf,0,-15,288,0,0,WHITE,false);
-        if(op==COPY||op==WRITE_TAGS){
+        if(copy_operation()||op==WRITE_TAGS){
             progress=item("0 MiB",0,28,240,0,0,GOLD,false);
             item("Cancel",0,89,160,48,CANCEL,PANEL,false);
         }
@@ -540,7 +605,7 @@ static void build_ui(void){
     names20=lv_font_montserrat_20;names20.fallback=&hebrew_20;
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(INK),0);
     lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);
-    strcpy(list.dir,ROOT);reload(ROOT,NULL);draw();
+    strcpy(list.dir,ROOT);reload_mode(ROOT,NULL,false);draw();
 }
 static void check_exit_swipe(lv_indev_drv_t *driver,const lv_indev_data_t *data){
     static ExitSwipe g;

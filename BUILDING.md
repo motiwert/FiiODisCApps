@@ -52,6 +52,7 @@ The second run enables AddressSanitizer and UndefinedBehaviorSanitizer for the a
 | Theremin | 225 note, tone and octave combinations, gain, glide, release, button taps and silencing a held note after an output change |
 | Both players | Short tracks, invalid decoder results, output errors, pause/resume without losing samples, EOF, restart, Hebrew filenames, scrolling and sparse files larger than 2 GiB |
 | Bluetooth | Simulated routing, partial writes, underruns, retry limits, disconnects, fragmented helper messages and shared preference migration, damaged records, manual-start reconnect, failure, cancel-to-discovery and explicit disconnect across Bluetooth playback apps and Recorder headset mode |
+| Files system view | Separate read-only root/persistent-data mode, symlink target navigation, TF-only copy with pinned paths, mount guards, no overwrite, skipped links/special entries, cancellation and preservation of originals |
 | Files | Copy, move, rename, interrupted reads, cancellation, folder boundaries, UTF-8 pagination, keyboard input, scrolling, delete confirmation, replaced items, nonempty folders, PNG, progressive JPEG, BMP, GIF, transparency, scaling and invalid images |
 | Recorder | Simulated Bluetooth discovery and pairing, HFP and HSP microphone filtering, touch controls, fragmented samples, WAV rate and pitch, headset replay and reconnection, confirmed deletion, older memo conversion, storage failures, disconnects and timeouts; A2DP source selection, native stereo 16/24/32-bit WAV and receiver preview |
 | Toolbox | All 732 keyboard chord/inversion combinations, complete guitar shape pitch classes, exact reverse chord lookup, reference frequency, metronome sample clock, BT/wired routing, screen navigation and touch input |
@@ -99,6 +100,8 @@ Use a backed-up card and start at low volume. These checks require physical hard
 11. In Trainer, export a disposable +2/75% example. Confirm the file is named correctly and the original remains unchanged. Play the exported MP3 in the stock player; compare its duration and pitch. Test cancellation, insufficient space and duplicate export.
 
 12. In System Tools, save an initial report, plug in a USB audio device and rescan. Save the updated report, select a capture interface, test its level, and record a native WAV. Compare the audio on a PC. Run Touch test with one and two fingers and save the maximum-contact result. Actual USB audio input and hardware multitouch are not assumed.
+
+13. In Files, choose **Tools → System /** and **/usr/data**. Verify the RO indicator, browse directories and read a harmless text file. Use Copy to TF and paste into a disposable card folder. Confirm that the original remains unchanged and that editing controls are absent in system mode. Check link handling and return to TF mode.
 
 ## Update downloads
 

@@ -140,10 +140,12 @@ static int duplicate(const char *from,const char *to,int depth,dev_t dev){
     if(err)unlink(to);
     return err;
 }
-enum operation {NEW_DIR,RENAME,COPY,MOVE,WRITE_TAGS};
+enum operation {NEW_DIR,RENAME,COPY,MOVE,WRITE_TAGS,SYSTEM_COPY};
 static bool partial;
+#include "system_files.h"
 static int apply(enum operation op,const char *src,const char *dir,const char *name,char *target){
     partial=false;
+    if(op==SYSTEM_COPY)return copy_system_to_card(src,dir,name,target);
     int err=check_path(dir);
     if(!err)err=join(target,dir,name);
     if(err)return err;

@@ -9,7 +9,7 @@ Seven community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Pla
 | [Theremin](fiio-disc-theremin/) | Play continuous notes by moving your finger | [Theremin ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-theremin/downloads/Theremin-TF.zip) | [Source](fiio-disc-theremin/examples/theremin/) |
 | [Trainer](fiio-disc-trainer/) | Change pitch and tempo independently; estimate keys; export high-quality MP3 | [Trainer ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-trainer/downloads/Trainer-Plus-TF.zip) | [Source](fiio-disc-trainer/examples/trainer/) |
 | [Visualizations](fiio-disc-plasma/) | Interactive plasma, live spectrogram, spectrum analyzer and oscilloscope | [Visualizations ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-plasma/downloads/Visualizations-TF.zip) | [Source](fiio-disc-plasma/examples/plasma/) |
-| [Files](fiio-disc-files/) | Manage files, edit MP3 tags, preview images and read text | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
+| [Files](fiio-disc-files/) | Manage card files, browse system files read-only, edit MP3 tags and preview files | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 | [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, reference pitches, scales, chords, circle of fifths, Bluetooth playback and headset tuner | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
 | [Recorder](fiio-disc-recorder/) | Record Bluetooth headset voice memos or incoming stereo audio | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
 | [System Tools](fiio-disc-systemtools/) | USB/ALSA hardware diagnostics, audio capture tests and touchscreen contact testing | [System Tools ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-systemtools/downloads/System-Tools-TF.zip) | [Source](fiio-disc-systemtools/examples/systemtools/) |
@@ -71,6 +71,8 @@ Drag a finger across Plasma to attract the light. Bass pulses the center and tre
 ## Files
 
 ![Files browser, actions, delete confirmation and image preview](fiio-disc-files/Files.png)
+
+Choose **Tools → System /** or **Tools → /usr/data** to browse system files in read-only mode. Select **… → Copy to TF** on a file or folder, navigate to a card destination, and tap **Paste copy**. System links and special nodes are not copied; live kernel filesystems are metadata-only. See the [system file guide](fiio-disc-files/examples/files/README.md#browse-internal-system-files-read-only).
 
 Tap an MP3 to change its title, artist, album, track, album artist, disc, year or genre. Tap **Done** after editing each field, then **Save** to update the song. Leave enough free space for a temporary copy. See [MP3 tag support](fiio-disc-files/examples/files/README.md#edit-mp3-tags) for format limits.
 

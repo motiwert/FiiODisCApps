@@ -10,6 +10,17 @@ Tap **...** beside a file or folder to see its size (files only), date and actio
 
 Tap the keyboard mode button to switch between lowercase, uppercase, numbers and Hebrew. Tap the input to place the cursor. Clear clears only the name field.
 
+## Browse internal system files (read-only)
+
+1. Open **Tools → System /** to browse the Linux root. Or choose **/usr/data** to jump to the firmware's persistent storage, if the path exists and is accessible.
+2. The heading shows `RO` followed by the path. Tap folders and use Up as usual. Ordinary text and supported image files can be viewed without editing. Symbolic links are listed: choose **… → Locate target** to navigate to the resolved target (when accessible) without copying or following the link implicitly.
+3. Tap **… → Copy to TF** on a regular file or directory, or **Tools → Copy folder** while in a copyable system directory. Files switches to the TF root and remembers the source. Navigate to the desired card directory, tap **Paste copy**, edit the destination name if required, then tap Paste in the name editor.
+4. Tap **TF card** to leave read-only mode at any time. The usual create, rename, move, delete and tag-edit actions are available only in normal TF mode.
+
+No root filesystem changes, partition mounting, USB export or permission escalation are performed. System source files are opened read-only; copying writes only to a mounted TF card. The copy uses pinned directory/file descriptors and exclusive destination creation. Existing destination names are rejected. The source must be readable with the app's existing permissions.
+
+For safety, `/proc`, `/sys`, `/dev` and other virtual kernel filesystems can be listed but their live files cannot be opened or copied. The root itself is not exported as one folder. Recursive copies skip symbolic links, special entries (device nodes, pipes, sockets), nested mounts, the TF-card tree and names incompatible with the card. The app reports the number skipped after a successful copy. Open a separate mounted data directory explicitly if you want to copy it. A canceled or failed directory copy may leave completed files on the card; it does not alter the source. This exports ordinary file contents, not a permission-preserving Linux backup. Firmware and internal-data files may contain private settings; keep copied files under your control.
+
 ## Delete a file or empty folder
 
 Tap **… → Delete**. Check the name, then tap **Cancel** to go back or **Delete** to remove the item permanently. There is no undo. Files refuses to delete a folder that contains anything, including hidden files. Deleting the item on the clipboard also clears the clipboard.
@@ -34,7 +45,7 @@ Tap a common text file or choose View text from its menu. Drag within the text a
 
 ## Limits and recovery
 
-Files operates under `/tmp/sdcard` and skips symbolic links. Only use a normal TF card with no other writers. Folder copies include hidden files and empty folders, with up to 48 nested levels. The copy screen shows whole MiB. Cancellation or a storage error can leave an incomplete destination folder with files already copied. Inspect it before retrying under a new name. Copies preserve file contents. Timestamps and permissions may change. The clipboard is cleared on exit.
+Normal editable Files mode operates under `/tmp/sdcard` and skips symbolic links. System mode can browse readable Linux directories without granting write access. Only use a normal TF card with no other writers. Folder copies include hidden files and empty folders, with up to 48 nested levels. The copy screen shows whole MiB. Cancellation or a storage error can leave an incomplete destination folder with files already copied. Inspect it before retrying under a new name. Copies preserve file contents. Timestamps and permissions may change. The clipboard is cleared on exit.
 
 ## Build
 
