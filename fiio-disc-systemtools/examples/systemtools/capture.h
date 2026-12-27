@@ -6,12 +6,16 @@
 typedef struct {
     CaptureDevice device;
     const char *card;
-    bool record;
+    bool record,bluetooth;
+    char pcm_path[128];
+    unsigned bt_rate;
     atomic_bool cancel,done;
     atomic_uint rate,channels,bits,frames,peak_l,peak_r,max_peak,overruns;
     char status[160],filename[64];
 } Capture;
 void capture_init(Capture *c,CaptureDevice device,const char *card,bool recording);
+void capture_init_bt(Capture *c,const char *path,unsigned rate,const char *card,bool record);
+void *capture_run_bt(void *arg);
 void *capture_run(void *arg);
 int wav_header(FILE *f,unsigned rate,unsigned channels,unsigned bits,uint32_t bytes);
 void measure_frames(Capture *c,const void *buffer,unsigned frames,unsigned channels,unsigned bits);

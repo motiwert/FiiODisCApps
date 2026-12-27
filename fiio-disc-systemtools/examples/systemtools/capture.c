@@ -45,7 +45,8 @@ int wav_header(FILE *f,unsigned rate,unsigned channels,unsigned bits,uint32_t by
 }
 void capture_init(Capture *c,CaptureDevice device,const char *card,bool recording)
 {
-    c->device=device;c->card=card;c->record=recording;
+    c->device=device;c->card=card;c->record=recording;c->bluetooth=false;
+    c->pcm_path[0]=0;c->bt_rate=0;
     atomic_init(&c->cancel,false);atomic_init(&c->done,false);
     atomic_init(&c->rate,0);atomic_init(&c->channels,0);atomic_init(&c->bits,0);
     atomic_init(&c->frames,0);atomic_init(&c->peak_l,0);atomic_init(&c->peak_r,0);
@@ -160,4 +161,100 @@ end:
     if(failure)snprintf(c->status,sizeof c->status,"%s",failure);
     atomic_store(&c->done,true);
     return NULL;
+}
+
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#include <sys/prctl.h>
+#ifndef MIC_PCM_TOOL
+#define MIC_PCM_TOOL "/usr/bin/bluealsa-cli"
+#endif
+void capture_init_bt(Capture *c,const char *path,unsigned rate,const char *card,bool recording)
+{
+    CaptureDevice dev={.name="Bluetooth headset microphone"};
+    capture_init(c,dev,card,recording);c->bluetooth=true;c->bt_rate=rate;
+    snprintf(c->pcm_path,sizeof c->pcm_path,"%s",path?path:"");
+}
+static void stop_voice(pid_t pid)
+{
+    if(pid<=0)return;
+    kill(-pid,SIGTERM);
+    for(unsigned i=0;i<50;i++){
+        pid_t result=waitpid(pid,NULL,WNOHANG);
+        if(result==pid||(result<0&&errno==ECHILD))return;
+        usleep(10000);
+    }
+    kill(-pid,SIGKILL);
+    while(waitpid(pid,NULL,0)<0&&errno==EINTR){}
+}
+void *capture_run_bt(void *arg)
+{
+    Capture *c=arg;
+    unsigned rate=c->bt_rate,count=0,limit=rate*(c->record?10:15);
+    uint32_t bytes=0;FILE *wav=NULL;const char *msg=NULL;
+    int fd=-1,sockets[2];pid_t pid=-1;
+    if((rate!=8000&&rate!=16000)||!c->pcm_path[0]){msg="Unsupported Bluetooth microphone";goto end;}
+    if(access(MIC_PCM_TOOL,X_OK)){msg="BlueALSA capture tool unavailable";goto end;}
+    if(socketpair(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0,sockets)){msg="Cannot open microphone stream";goto end;}
+    if(fcntl(sockets[0],F_SETFL,O_NONBLOCK)<0){close(sockets[0]);close(sockets[1]);msg="Cannot configure microphone stream";goto end;}
+    pid_t parent=getpid();pid=fork();
+    if(pid==0){
+        setpgid(0,0);signal(SIGTERM,SIG_DFL);signal(SIGINT,SIG_DFL);signal(SIGPIPE,SIG_DFL);
+        prctl(PR_SET_PDEATHSIG,SIGTERM);if(getppid()!=parent)_exit(127);
+        int in=open("/dev/null",O_RDONLY|O_CLOEXEC);
+        if(in<0||dup2(in,0)<0||dup2(sockets[1],1)<0)_exit(127);
+        execl(MIC_PCM_TOOL,MIC_PCM_TOOL,"open",c->pcm_path,(char*)NULL);_exit(127);
+    }
+    close(sockets[1]);fd=sockets[0];
+    if(pid<0){msg="Cannot start microphone capture";goto end;}
+    setpgid(pid,pid);
+    /* Native signed 16-bit mono HFP/HSP; only report after audio arrives. */
+    uint64_t last=ms(),deadline=last+(c->record?14000:19000);
+    int16_t buffer[1024];unsigned pending=0;
+    while(!atomic_load(&c->cancel)&&count<limit&&ms()<deadline){
+        struct pollfd p={.fd=fd,.events=POLLIN};
+        int ready=poll(&p,1,100);
+        if(ready<0&&errno==EINTR)continue;
+        if(ready<0){msg="Bluetooth microphone poll failed";break;}
+        if(!ready){if(ms()-last>(count?2000:5000)){msg="No Bluetooth microphone audio";break;}continue;}
+        unsigned want=(limit-count>1024?1024:limit-count)*2-pending;
+        ssize_t n=read(fd,(unsigned char*)buffer+pending,want);
+        if(n<0&&(errno==EAGAIN||errno==EINTR))continue;
+        if(n<=0){msg=count?"Bluetooth microphone stream ended":"Cannot open Bluetooth microphone PCM";break;}
+        last=ms();unsigned total=(unsigned)n+pending,frames=total/2;
+        if(frames){
+            if(!count){
+                atomic_store(&c->channels,1);atomic_store(&c->bits,16);atomic_store(&c->rate,rate);
+                if(c->record){
+                    wav=new_card_file(c->card,"capture-test","wav",c->filename,sizeof c->filename);
+                    if(!wav){msg="Cannot write TF card";break;}
+                    if(wav_header(wav,rate,1,16,0)){msg="Cannot write WAV header";break;}
+                }
+            }
+            measure_frames(c,buffer,frames,1,16);
+            if(wav){
+                size_t written=fwrite(buffer,2,frames,wav);bytes+=(uint32_t)written*2;
+                if(written!=frames){msg="TF card write failed";break;}
+            }
+            count+=frames;atomic_store(&c->frames,count);
+        }
+        pending=total%2;
+        if(pending)((unsigned char*)buffer)[0]=((unsigned char*)buffer)[total-1];
+    }
+    if(!msg)msg=atomic_load(&c->cancel)?"Stopped":count==limit?"Capture completed":count?"Capture time limit reached":"No Bluetooth microphone audio";
+end:
+    if(fd>=0)close(fd);
+    stop_voice(pid);
+    if(wav){
+        bool invalid=fflush(wav)!=0;
+        if(!invalid&&ftruncate(fileno(wav),(off_t)44+bytes))invalid=true;
+        if(!invalid&&wav_header(wav,rate,1,16,bytes))invalid=true;
+        if(fclose(wav))invalid=true;
+        if(invalid)msg="WAV incomplete - check TF card";
+    }
+    snprintf(c->status,sizeof c->status,"%s",msg?msg:"Bluetooth capture failed");
+    atomic_store(&c->done,true);return NULL;
 }

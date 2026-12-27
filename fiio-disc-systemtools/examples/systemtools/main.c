@@ -3,6 +3,7 @@
 #include "evdev.h"
 #include "diagnostics.h"
 #include "capture.h"
+#include "bluetooth.h"
 #include "exit_swipe.h"
 
 #include <errno.h>
@@ -37,11 +38,15 @@ static bool scanned,dirty=true,running;
 static unsigned selected;
 static pthread_t worker;
 static Capture capture;
+static Bluetooth bt;
+static unsigned bt_offset,bt_revision;
+static bool bt_record;
+static char bt_summary[768];
 static TouchState touch_state;
 static int touch_fd=-1;
 static lv_obj_t *live_l,*live_r,*live_status,*touch_label,*touch_peak;
-static enum Page {HOME,SCAN,CAPTURE_LIST,CAPTURE_ACTIVE,CAPTURE_RESULT,TOUCH} page=HOME;
-enum Action {GO_SCAN=1,GO_AUDIO,GO_TOUCH,BACK,RESCAN,SAVE,PREV,NEXT,LISTEN,RECORD,STOP,RESET_TOUCH};
+static enum Page {HOME,SCAN,CAPTURE_LIST,CAPTURE_ACTIVE,CAPTURE_RESULT,TOUCH,BT_MENU} page=HOME;
+enum Action {GO_SCAN=1,GO_AUDIO,GO_TOUCH,BACK,RESCAN,SAVE,PREV,NEXT,LISTEN,RECORD,STOP,RESET_TOUCH,GO_BT,BT_SCAN,BT_CANCEL,BT_DISCONNECT,BT_PREV,BT_NEXT,BT_ROW_0,BT_ROW_1,BT_LISTEN,BT_RECORD};
 static void draw(void);
 static void event(lv_event_t *e);
 static void show(enum Page p){page=p;notice[0]=0;dirty=true;}
@@ -116,6 +121,10 @@ static void save(void)
        the original scan or app/system directories. */
     Scan report=scan;
     if(capture_summary[0])report_add(&report,"\n%s",capture_summary);
+    if(bt_summary[0])report_add(&report,"\n%s",bt_summary);
+    if(bt.pid||bt.connected[0]||bt.profiles[0]||bt_summary[0])
+        report_add(&report,"\nBluetooth: %s\nConnected address: %s\nLast selected address: %s\nAdvertised remote service UUIDs (not negotiated formats):\n%s\n",
+            bt.status,bt.connected[0]?bt.connected:"none",bt.last[0]?bt.last:"none",bt.profiles[0]?bt.profiles:"not available");
     if(touch_summary[0])report_add(&report,"\n%s",touch_summary);
     char name[80];int err=save_report(&report,CARD_ROOT,name,sizeof name);
     if(err)snprintf(notice,sizeof notice,"Save failed: %.90s",strerror(err));
@@ -145,12 +154,34 @@ static void start_capture(bool record)
 }
 static void record_result(void)
 {
+    if(capture.bluetooth){
+        snprintf(bt_summary,sizeof bt_summary,
+            "Bluetooth microphone test: %s\n  PCM: %s\n  Negotiated: %u Hz, mono, S16_LE\n  Received: %u Hz, %u ch, %u bit, %u frames, peak %u/1000\n  %s\n  WAV: %s\n",
+            bt.connected[0]?bt.connected:"not connected",capture.pcm_path[0]?capture.pcm_path:"none",
+            capture.bt_rate,atomic_load(&capture.rate),atomic_load(&capture.channels),atomic_load(&capture.bits),
+            atomic_load(&capture.frames),atomic_load(&capture.max_peak),capture.status,
+            capture.filename[0]?capture.filename:"not requested / not created");
+        return;
+    }
     snprintf(capture_summary,sizeof capture_summary,
         "Capture test: hw:%u,%u (%s)\n  %u Hz, %u ch, %u bit, %u frames, peak %u/1000, overruns %u\n  %s\n  WAV: %s\n",
         capture.device.card,capture.device.device,capture.device.name,
         atomic_load(&capture.rate),atomic_load(&capture.channels),atomic_load(&capture.bits),
         atomic_load(&capture.frames),atomic_load(&capture.max_peak),atomic_load(&capture.overruns),
         capture.status,capture.filename[0]?capture.filename:"not requested / not created");
+}
+static void begin_bt_capture(void)
+{
+    bt.mic_ready=false;
+    capture_init_bt(&capture,bt.pcm,bt.rate,CARD_ROOT,bt_record);
+    if(!bt.rate||bt.mic_error[0]){
+        snprintf(capture.status,sizeof capture.status,"%s",bt.mic_error[0]?bt.mic_error:"No compatible headset mic");
+        record_result();show(CAPTURE_RESULT);return;
+    }
+    show(CAPTURE_ACTIVE);
+    int e=pthread_create(&worker,NULL,capture_run_bt,&capture);
+    if(e){snprintf(capture.status,sizeof capture.status,"Cannot start: %s",strerror(e));record_result();show(CAPTURE_RESULT);return;}
+    running=true;
 }
 static void event(lv_event_t *e)
 {
@@ -159,6 +190,14 @@ static void event(lv_event_t *e)
     case GO_SCAN:scan_now();show(SCAN);break;
     case GO_AUDIO:ensure_scan();show(CAPTURE_LIST);break;
     case GO_TOUCH:touch_open();break;
+    case GO_BT:bt_offset=0;if(!bt.pid)bt_start(&bt);show(BT_MENU);break;
+    case BT_SCAN:bt_offset=0;if(bt.pid)bt_scan(&bt);else bt_start(&bt);dirty=true;break;
+    case BT_CANCEL:bt_cancel(&bt);dirty=true;break;
+    case BT_DISCONNECT:bt_disconnect(&bt);dirty=true;break;
+    case BT_PREV:if(bt_offset>=2){bt_offset-=2;dirty=true;}break;
+    case BT_NEXT:if(bt_offset+2<bt.count){bt_offset+=2;dirty=true;}break;
+    case BT_ROW_0:case BT_ROW_1:bt_connect(&bt,bt_offset+(a==BT_ROW_1));dirty=true;break;
+    case BT_LISTEN:case BT_RECORD:bt_record=a==BT_RECORD;if(bt_mic(&bt))dirty=true;break;
     case RESCAN:scan_now();notice[0]=0;dirty=true;break;
     case SAVE:save();break;
     case PREV:if(selected){--selected;dirty=true;}break;
@@ -176,7 +215,8 @@ static void event(lv_event_t *e)
     case BACK:
         if(running){atomic_store(&capture.cancel,true);break;}
         if(page==TOUCH)touch_close();
-        show(page==CAPTURE_RESULT?CAPTURE_LIST:HOME);break;
+        if(page==BT_MENU&&bt.mic_pending)break;
+        show(page==CAPTURE_RESULT?(capture.bluetooth?BT_MENU:CAPTURE_LIST):HOME);break;
     }
 }
 static lv_obj_t *bar(int y)
@@ -215,11 +255,12 @@ static void draw(void)
     if(page!=HOME&&page!=CAPTURE_ACTIVE)back();
     switch(page){
     case HOME:
-        label("System Tools",0,-103,240,MINT,false);
-        button("System scan",0,-40,250,57,GO_SCAN,MINT);
-        button("Audio capture",0,24,260,57,GO_AUDIO,PANEL);
-        button("Touch test",0,88,232,55,GO_TOUCH,PANEL);
-        label("Swipe right to exit",0,139,190,WHITE,true);
+        label("System Tools",0,-113,240,MINT,false);
+        button("System scan",0,-61,240,48,GO_SCAN,MINT);
+        button("Audio capture",0,-7,260,48,GO_AUDIO,PANEL);
+        button("Bluetooth mic",0,47,260,48,GO_BT,PANEL);
+        button("Touch test",0,101,216,48,GO_TOUCH,PANEL);
+        label("Swipe right to exit",0,144,190,WHITE,true);
         break;
     case SCAN:
         label("System scan",0,-86,236,MINT,false);
@@ -249,6 +290,35 @@ static void draw(void)
         button("Record 10s",0,115,197,48,RECORD,PANEL);
         if(notice[0])label(notice,0,153,175,GOLD,true);
         break;}
+    case BT_MENU:
+        label("Bluetooth mic",0,-86,252,MINT,false);
+        label(bt.status,0,-51,270,WHITE,true);
+        if(bt.busy){
+            if(bt.reconnecting)button("Cancel reconnect",0,30,250,54,BT_CANCEL,PANEL);
+            else label("Please wait...",0,23,238,GOLD,false);
+        }else if(bt.connected[0]){
+            const char *name=bt.connected;
+            for(unsigned i=0;i<bt.count;i++)if(!strcmp(bt.rows[i].address,bt.connected)){name=bt.rows[i].name;break;}
+            snprintf(text,sizeof text,"%.60s",name);label(text,0,-21,258,GOLD,true);
+            button("Live level test",0,21,252,48,BT_LISTEN,MINT);
+            button("Record 10s",0,75,226,48,BT_RECORD,PANEL);
+            button("Disconnect",0,126,186,42,BT_DISCONNECT,PANEL);
+        }else{
+            if(bt_offset>=bt.count)bt_offset=0;
+            if(bt.count){
+                for(unsigned i=0;i<2&&bt_offset+i<bt.count;i++){
+                    BtRow *r=&bt.rows[bt_offset+i];
+                    snprintf(text,sizeof text,"%.21s%s",r->name,r->paired?" *":"");
+                    button(text,0,-4+52*(int)i,254,46,i?BT_ROW_1:BT_ROW_0,PANEL);
+                }
+                button("<",-100,98,54,40,BT_PREV,PANEL);
+                snprintf(text,sizeof text,"%u-%u / %u",bt_offset+1,bt_offset+2>bt.count?bt.count:bt_offset+2,bt.count);
+                label(text,0,98,136,WHITE,true);
+                button(">",100,98,54,40,BT_NEXT,PANEL);
+            }else label(bt.pid?"No devices found":"Bluetooth not connected",0,25,260,GOLD,true);
+            button(bt.pid?"Search again":"Connect",0,140,185,40,BT_SCAN,MINT);
+        }
+        break;
     case CAPTURE_ACTIVE:
         label(capture.record?"Test recording":"Live input",0,-103,242,MINT,false);
         live_status=label("Opening...",0,-53,280,WHITE,true);
@@ -264,7 +334,7 @@ static void draw(void)
                  atomic_load(&capture.frames),atomic_load(&capture.max_peak),capture.filename[0]?capture.filename:"No WAV file");
         label(text,0,-18,286,WHITE,true);
         button("Save report",0,67,236,50,SAVE,MINT);
-        label(notice[0]?notice:"Back to capture devices",0,125,214,GOLD,true);
+        label(notice[0]?notice:(capture.bluetooth?"Back to Bluetooth mic":"Back to capture devices"),0,125,214,GOLD,true);
         break;
     case TOUCH:
         label("Touch test",0,-87,240,MINT,false);
@@ -283,6 +353,9 @@ static void draw(void)
 }
 static void poll_activity(void)
 {
+    bt_poll(&bt);
+    if(bt.revision!=bt_revision){bt_revision=bt.revision;if(page==BT_MENU)dirty=true;}
+    if(bt.mic_ready&&page==BT_MENU&&!running)begin_bt_capture();
     if(running){
         if(atomic_load(&capture.done)){
             pthread_join(worker,NULL);running=false;record_result();show(CAPTURE_RESULT);
@@ -297,6 +370,7 @@ static void poll_activity(void)
 }
 static void build_ui(void)
 {
+    bt_init(&bt,CARD_ROOT,NULL);
     lv_obj_set_style_bg_color(lv_scr_act(),lv_color_hex(INK),0);
     lv_obj_clear_flag(lv_scr_act(),LV_OBJ_FLAG_SCROLLABLE);draw();
 }
@@ -328,6 +402,6 @@ int main(void)
     result=0;
 cleanup:
     if(running){atomic_store(&capture.cancel,true);pthread_join(worker,NULL);}
-    touch_close();evdev_close();fbdev_exit();
+    bt_close(&bt);touch_close();evdev_close();fbdev_exit();
     ioctl(fb,FBIOPAN_DISPLAY,&original);close(fb);return result;
 }

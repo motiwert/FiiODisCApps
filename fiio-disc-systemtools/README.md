@@ -1,6 +1,6 @@
 # System Tools
 
-A read-only hardware diagnostic application for the FiiO SNOWSKY DISC. No console or modified firmware is needed.
+A hardware diagnostic application for the FiiO SNOWSKY DISC. No console or modified firmware is needed.
 
 ![System Tools simulated screens](System-Tools.png)
 
@@ -20,9 +20,18 @@ Extract the ZIP to the TF card root, retaining `apps/systemtools/`. In the DISC 
 
 A capture node is evidence of an ALSA interface, not proof of a physical input. A responsive level meter and intelligible recording establish that the signal reached that interface. A zero peak despite received frames may mean silence, muted input, an unwired socket, or an incorrect capture device.
 
-The scan records the available kernel USB/audio configuration (when accessible), USB descriptors and audio interface classes, visible USB-audio driver/module evidence, USB role attributes when available, ALSA card and PCM listings, capture/playback nodes, mixer control names, and raw touch capability. It doesn't collect USB serial numbers, write mixer controls, load drivers, switch roles, start Bluetooth, or modify firmware. The scan is a snapshot, not a continuous USB monitor.
+The scan records the available kernel USB/audio configuration (when accessible), USB descriptors and audio interface classes, visible USB-audio driver/module evidence, USB role attributes when available, ALSA card and PCM listings, capture/playback nodes, mixer control names, and raw touch capability. It doesn't collect USB serial numbers, write mixer controls, load drivers, switch roles, start Bluetooth, or modify firmware. The scan is a snapshot, not a continuous USB monitor. Bluetooth is only started from the separate Bluetooth mic screen.
 
 The capture test uses the firmware's `libasound.so.2` and hardware PCM devices in nonblocking mode. It tries 16- and 32-bit little-endian, stereo/mono and common sample rates (48, 44.1, 96, 32, 16 and 8 kHz), without resampling. Devices supporting only other formats (e.g. packed 24-bit) may not open. A failed scan or test is not definitive proof that hardware support is absent. The file contains exactly the format negotiated; some stock player configurations may not play every native WAV format correctly.
+
+## Bluetooth microphone test
+
+1. Open **Bluetooth mic** from System Tools. It automatically tries the last headset saved by Trainer, Toolbox, Recorder or another DISC app. Cancel reconnect to search and select a different device; failed reconnects also fall back to discovery. Previously paired devices are marked with an asterisk.
+2. Select the headset if asked. Once connected, tap **Live level test** or **Record 10s**. System Tools asks BlueALSA for the microphone PCM on the existing connection, without pairing again. It uses the headset's native HFP/HSP voice stream (8 or 16 kHz, mono, signed 16-bit); the WAV isn't resampled or converted to stereo.
+3. On the result page, tap **Save report**. It includes the remote service UUIDs advertised by the selected device, the negotiated PCM path and format, received frames and peak, and any capture error. The WAV is saved alongside the report under **System Tools** on the TF card.
+4. Return with Back to repeat the test without reconnecting. Disconnect explicitly to forget the shared last-device preference, or exit System Tools to shut down the app's Bluetooth helper while retaining the preference.
+
+This tests the microphone channel of a connected headset, not the stereo playback channel or the DISC's Bluetooth receiver mode. A device advertising a headset service may still fail to negotiate compatible input; actual microphone availability and sound quality must be tested on the DISC.
 
 ## Touchscreen test
 
@@ -30,8 +39,8 @@ Select **Touch test**, then place two fingers on the central area and lift them 
 
 ## Testing and limits
 
-Cross-built against the same SDK as the other apps. Host regression tests simulate USB insertion, report storage, native PCM negotiation including partial reads and overrun recovery, WAV headers and data length, failed opens, cancellation, input protocols, and the actual LVGL touch navigation. The screenshots are simulated, not photographs of the physical device.
+Cross-built against the same SDK as the other apps. Host regression tests simulate USB insertion, report storage, native PCM negotiation including partial reads and overrun recovery, WAV headers and data length, failed opens, cancellation, input protocols, shared Bluetooth preferences, reconnect cancellation/fallback, HFP/HSP PCM selection, native microphone WAV capture, and the actual LVGL touch navigation. The screenshots are simulated, not photographs of the physical device.
 
-Actual USB host mode, USB microphone compatibility, electrical microphone input routing, and multitouch remain unverified until tested on the DISC. The application does not enable a missing driver or turn a headphone output into an input.
+Actual Bluetooth microphone capture in System Tools, USB host mode, USB microphone compatibility, electrical microphone input routing, and multitouch remain unverified until tested on the DISC. The application does not enable a missing driver or turn a headphone output into an input.
 
 See the repository [build instructions](../BUILDING.md) and [source](examples/systemtools/).

@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 sdk=$(realpath "${SDK_ROOT:-../disc-sdk}")
 lv="$sdk/third_party/lvgl"
 mkdir -p dist
-for app in plasma toolbox theremin recorder; do
+for app in plasma toolbox theremin recorder systemtools; do
     cmp fiio-disc-trainer/examples/trainer/bt_prefs.h "fiio-disc-$app/examples/$app/bt_prefs.h"
 done
 work=$(mktemp -d "$PWD/dist/test.XXXXXXXX")
@@ -28,7 +28,10 @@ dir=fiio-disc-systemtools/examples/systemtools
 mkdir -p "$work/system-tools"
 gcc -O2 -fPIC -shared "$dir/test_fake_alsa.c" -o "$work/system-tools/libasound.so.2"
 gcc "${common[@]}" -D_GNU_SOURCE "$dir"/{test_system,diagnostics,capture}.c -ldl -o "$work/system-tools/diagnostics"
-gcc "${common[@]}" "${flags[@]}" "$dir"/{test_ui,diagnostics,capture}.c "$work/host.a" -ldl -lm -o "$work/system-tools/ui"
+gcc "${common[@]}" -D_GNU_SOURCE -DMIC_PCM_TOOL=\"$PWD/$dir/test_fake_bluealsa.sh\" "$dir"/{test_bluetooth,bluetooth,diagnostics,capture}.c -ldl -o "$work/system-tools/bt"
+(cd "$work/system-tools" && ./bt)
+(cd "$work/system-tools" && sh "$OLDPWD/fiio-disc-toolbox/examples/toolbox/test_headset.sh" "$OLDPWD/$dir/disc-demo.sh")
+gcc "${common[@]}" "${flags[@]}" -DMIC_PCM_TOOL=\"$PWD/$dir/test_fake_bluealsa.sh\" "$dir"/{test_ui,diagnostics,capture,bluetooth}.c "$work/host.a" -ldl -lm -o "$work/system-tools/ui"
 (cd "$work/system-tools" && LD_LIBRARY_PATH="$work/system-tools" ./diagnostics && LD_LIBRARY_PATH="$work/system-tools" ./ui)
 for app in theremin plasma trainer; do
     dir="fiio-disc-$app/examples/$app"

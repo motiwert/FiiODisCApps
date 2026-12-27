@@ -12,7 +12,7 @@ Seven community apps for the round touchscreen on the **FiiO SNOWSKY DISC**. Pla
 | [Files](fiio-disc-files/) | Manage card files, browse system files read-only, edit MP3 tags and preview files | [Files ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-files/downloads/Files-TF.zip) | [Source](fiio-disc-files/examples/files/) |
 | [Musician's Toolbox](fiio-disc-toolbox/) | Metronome, reference pitches, scales, chords, circle of fifths, Bluetooth playback and headset tuner | [Toolbox ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-toolbox/downloads/Toolbox-TF.zip) | [Source](fiio-disc-toolbox/examples/toolbox/) |
 | [Recorder](fiio-disc-recorder/) | Record Bluetooth headset voice memos or incoming stereo audio | [Recorder ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-recorder/downloads/Recorder-TF.zip) | [Source](fiio-disc-recorder/examples/recorder/) |
-| [System Tools](fiio-disc-systemtools/) | USB/ALSA hardware diagnostics, audio capture tests and touchscreen contact testing | [System Tools ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-systemtools/downloads/System-Tools-TF.zip) | [Source](fiio-disc-systemtools/examples/systemtools/) |
+| [System Tools](fiio-disc-systemtools/) | USB/ALSA and Bluetooth microphone diagnostics, audio capture tests and touchscreen contact testing | [System Tools ZIP](https://github.com/motiwert/FiiODisCApps/raw/refs/heads/main/fiio-disc-systemtools/downloads/System-Tools-TF.zip) | [Source](fiio-disc-systemtools/examples/systemtools/) |
 
 ## Installation
 
@@ -96,7 +96,7 @@ Recorder writes WAV files to **Recordings** on the card. The mic still uses the 
 
 ![System Tools scan, capture and touch diagnostics](fiio-disc-systemtools/System-Tools.png)
 
-Run **System scan** before and after plugging in a USB-C microphone or sound card. Save reports directly to **System Tools** on the card. **Audio capture** tests a detected PCM input with a live meter or a short native WAV recording, and **Touch test** measures simultaneous raw contacts. No console or firmware modification is required; actual USB capture and touchscreen support remain device-test questions. See the [System Tools guide](fiio-disc-systemtools/).
+Run **System scan** before and after plugging in a USB-C microphone or sound card. Save reports directly to **System Tools** on the card. **Audio capture** tests a detected PCM input with a live meter or a short native WAV recording, **Bluetooth mic** reconnects the saved headset and tests its native microphone stream; **Touch test** measures simultaneous raw contacts. No console or firmware modification is required; actual USB capture and touchscreen support remain device-test questions. See the [System Tools guide](fiio-disc-systemtools/).
 
 ## Music and Bluetooth
 

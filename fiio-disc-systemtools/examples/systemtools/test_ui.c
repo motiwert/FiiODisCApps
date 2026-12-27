@@ -57,10 +57,10 @@ int main(void)
     lv_indev_drv_t driver;lv_indev_drv_init(&driver);driver.type=LV_INDEV_TYPE_POINTER;driver.read_cb=input;
     lv_indev_t *ind=lv_indev_drv_register(&driver);assert(ind);
     build_ui();step(false,0,0);snap("system-home.ppm");
-    tap(180,140);assert(page==SCAN&&scanned&&!scan.captures);snap("system-scan.ppm");
+    tap(180,119);assert(page==SCAN&&scanned&&!scan.captures);snap("system-scan.ppm");
     tap(180,270);assert(strstr(notice,"Saved system-report-0001.txt"));
     tap(180,48);assert(page==HOME);
-    tap(180,204);assert(page==CAPTURE_LIST&&!scan.captures);snap("system-no-input.ppm");
+    tap(180,173);assert(page==CAPTURE_LIST&&!scan.captures);snap("system-no-input.ppm");
     snprintf(p,sizeof p,"%s/dev/snd/pcmC2D1c",root);f=fopen(p,"w");assert(f);fclose(f);
     tap(180,240);assert(page==CAPTURE_LIST&&scan.captures==1);snap("system-device.ppm");
     tap(180,240);
@@ -75,9 +75,23 @@ int main(void)
     assert(page==CAPTURE_RESULT&&atomic_load(&capture.frames)==441000&&capture.filename[0]);
     snap("system-recorded.ppm");
     tap(180,48);assert(page==CAPTURE_LIST);tap(180,48);assert(page==HOME);
-    tap(180,268);assert(page==TOUCH&&touch_fd>=0&&touch_state.peak==2);snap("system-touch.ppm");
+    tap(180,281);assert(page==TOUCH&&touch_fd>=0&&touch_state.peak==2);snap("system-touch.ppm");
     tap(180,306);assert(strstr(notice,"Saved system-report-0003.txt"));
     tap(180,48);assert(page==HOME&&touch_fd==-1);
+    bt.script="./mock-radio.sh";
+    tap(180,227);assert(page==BT_MENU);
+    for(unsigned i=0;i<3000&&bt.busy;i++){usleep(1000);poll_activity();}
+    assert(!bt.busy&&bt.count==1);snap("system-bt-devices.ppm");
+    tap(180,176);
+    for(unsigned i=0;i<3000&&bt.busy;i++){usleep(1000);poll_activity();}
+    assert(bt.connected[0]);snap("system-bt-connected.ppm");
+    tap(180,255);
+    for(unsigned i=0;i<3000&&(bt.busy||running||page==BT_MENU);i++){usleep(1000);poll_activity();}
+    assert(page==CAPTURE_RESULT&&capture.bluetooth&&atomic_load(&capture.frames)==160000);
+    snap("system-bt-result.ppm");
+    tap(180,247);assert(strstr(notice,"Saved system-report-0004.txt"));
+    tap(180,48);assert(page==BT_MENU);tap(180,48);assert(page==HOME);
+    bt_close(&bt);
     step(true,75,180);step(true,125,180);step(true,185,180);step(true,255,180);
     step(false,255,180);for(int i=0;i<4;i++)step(false,255,180);
     assert(done&&lv_obj_get_x(lv_scr_act())==360);
