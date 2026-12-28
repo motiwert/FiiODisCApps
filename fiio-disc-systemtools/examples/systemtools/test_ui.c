@@ -114,17 +114,23 @@ int main(void)
         const char *dirs[]={"sys","sys/class","sys/class/usb_role","sys/class/usb_role/test","sys/class/udc","sys/class/udc/test","proc","proc/asound","proc/asound/card2"};
     for(unsigned i=0;i<sizeof dirs/sizeof *dirs;i++){snprintf(p,sizeof p,"%s/%s",root,dirs[i]);assert(!mkdir(p,0700));}
     snprintf(p,sizeof p,"%s/sys/class/usb_role/test/role",root);f=fopen(p,"w");assert(f);fputs("device\n",f);fclose(f);
-    snprintf(p,sizeof p,"%s/sys/class/udc/test/state",root);f=fopen(p,"w");assert(f);fputs("not attached\n",f);fclose(f);
+    snprintf(p,sizeof p,"%s/sys/class/udc/test/state",root);f=fopen(p,"w");assert(f);fputs("powered\n",f);fclose(f);
     tap(180,173);assert(page==AUDIO_CHOICE);tap(180,239);assert(page==USB_MENU);snap("system-usb.ppm");
-    tap(180,218);assert(page==USB_CONFIRM);snap("system-usb-confirm.ppm");tap(180,270);assert(page==USB_MENU&&usb_role.changed);snap("system-usb-host.ppm");
+    tap(180,218);assert(page==USB_CONFIRM);snap("system-usb-confirm.ppm");tap(180,270);assert(page==USB_MENU&&!usb_role.changed&&strstr(usb_role.message,"port not confirmed idle"));
+    snap("system-usb-blocked.ppm");tap(241,265);assert(strstr(notice,"Saved system-report-0007.txt"));
+    snprintf(reportpath,sizeof reportpath,"%s/System Tools/system-report-0007.txt",root);
+    f=fopen(reportpath,"r");assert(f);reportlen=fread(reporttext,1,REPORT_SIZE,f);reporttext[reportlen]=0;fclose(f);
+    assert(strstr(reporttext,"UDC safety check: powered; confirmed idle: no")&&strstr(reporttext,"Advanced USB diagnostics"));
+    snprintf(p,sizeof p,"%s/sys/class/udc/test/state",root);f=fopen(p,"w");assert(f);fputs("not attached\n",f);fclose(f);
+    tap(111,265);tap(180,218);assert(page==USB_CONFIRM);tap(180,270);assert(page==USB_MENU&&usb_role.changed);snap("system-usb-host.ppm");
     tap(180,311);assert(page==CAPTURE_LIST&&usb_only&&!capture_count());snap("system-usb-no-input.ppm");
     tap(180,48);assert(page==USB_MENU);
     snprintf(p,sizeof p,"%s/proc/asound/card2/usbid",root);f=fopen(p,"w");assert(f);fputs("1234:abcd\n",f);fclose(f);
-    tap(180,265);assert(scan.usb_captures==1);snap("system-usb-detected.ppm");
+    tap(111,265);assert(scan.usb_captures==1);snap("system-usb-detected.ppm");
     tap(180,311);assert(page==CAPTURE_LIST&&usb_only&&capture_count()==1);tap(180,240);
     for(unsigned i=0;i<1000&&running;i++){usleep(1000);poll_activity();}
     assert(page==CAPTURE_RESULT&&capture.device.usb&&atomic_load(&capture.frames)==661500);
-    if(dirty)draw();tap(180,247);assert(strstr(notice,"Saved system-report-0007.txt"));
+    if(dirty)draw();tap(180,247);assert(strstr(notice,"Saved system-report-0008.txt"));
     tap(180,48);assert(page==CAPTURE_LIST);tap(180,48);assert(page==USB_MENU);tap(180,218);assert(!usb_role.changed&&!strcmp(usb_role.role,"device"));
     tap(180,48);assert(page==AUDIO_CHOICE);tap(180,48);assert(page==HOME);
     step(true,75,180);step(true,125,180);step(true,185,180);step(true,255,180);

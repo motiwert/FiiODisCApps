@@ -32,7 +32,7 @@ LDFLAGS += -no-pie -Wl,--dynamic-linker=$(DYNAMIC_LINKER)
 
 TARGET := build/systemtools
 PACKAGE_DIR := build/tfcard/apps/systemtools
-OBJECTS := build/main.o build/diagnostics.o build/capture.o build/bluetooth.o build/usb_role.o build/fbdev.o build/evdev.o
+OBJECTS := build/main.o build/diagnostics.o build/capture.o build/bluetooth.o build/usb_role.o build/usb_diag.o build/fbdev.o build/evdev.o
 
 LIBS := $(LVGL)/lib/liblvgl.a $(FREETYPE)/lib/libfreetype.a
 

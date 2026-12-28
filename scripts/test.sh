@@ -27,13 +27,13 @@ echo "Testing System Tools"
 dir=fiio-disc-systemtools/examples/systemtools
 mkdir -p "$work/system-tools"
 gcc -O2 -fPIC -shared "$dir/test_fake_alsa.c" -o "$work/system-tools/libasound.so.2"
-gcc "${common[@]}" -D_GNU_SOURCE "$dir"/{test_system,diagnostics,capture,usb_role}.c -ldl -o "$work/system-tools/diagnostics"
+gcc "${common[@]}" -D_GNU_SOURCE "$dir"/{test_system,diagnostics,capture,usb_role,usb_diag}.c -ldl -o "$work/system-tools/diagnostics"
 gcc "${common[@]}" -D_GNU_SOURCE -DMIC_PCM_TOOL=\"$PWD/$dir/test_fake_bluealsa.sh\" "$dir"/{test_bluetooth,bluetooth,diagnostics,capture}.c -ldl -o "$work/system-tools/bt"
 (cd "$work/system-tools" && ./bt)
 (cd "$work/system-tools" && sh "$OLDPWD/fiio-disc-toolbox/examples/toolbox/test_headset.sh" "$OLDPWD/$dir/disc-demo.sh")
 cmp "$dir/headset.sh" fiio-disc-recorder/examples/recorder/headset.sh
 (cd "$work/system-tools" && sh "$OLDPWD/fiio-disc-recorder/examples/recorder/test_receiver.sh" "$OLDPWD/$dir/headset.sh")
-gcc "${common[@]}" "${flags[@]}" -DMIC_PCM_TOOL=\"$PWD/$dir/test_fake_bluealsa.sh\" "$dir"/{test_ui,diagnostics,capture,bluetooth,usb_role}.c "$work/host.a" -ldl -lm -o "$work/system-tools/ui"
+gcc "${common[@]}" "${flags[@]}" -DMIC_PCM_TOOL=\"$PWD/$dir/test_fake_bluealsa.sh\" "$dir"/{test_ui,diagnostics,capture,bluetooth,usb_role,usb_diag}.c "$work/host.a" -ldl -lm -o "$work/system-tools/ui"
 (cd "$work/system-tools" && LD_LIBRARY_PATH="$work/system-tools" ./diagnostics && LD_LIBRARY_PATH="$work/system-tools" ./ui)
 for app in theremin plasma trainer; do
     dir="fiio-disc-$app/examples/$app"

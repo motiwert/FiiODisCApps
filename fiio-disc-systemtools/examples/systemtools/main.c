@@ -5,6 +5,7 @@
 #include "capture.h"
 #include "bluetooth.h"
 #include "usb_role.h"
+#include "usb_diag.h"
 #include "exit_swipe.h"
 
 #include <errno.h>
@@ -51,7 +52,7 @@ static TouchState touch_state;
 static int touch_fd=-1;
 static lv_obj_t *live_l,*live_r,*live_status,*touch_label,*touch_peak;
 static enum Page {HOME,SCAN,CAPTURE_LIST,CAPTURE_ACTIVE,CAPTURE_RESULT,TOUCH,BT_MENU,BT_CHOICE,RX_MENU,AUDIO_CHOICE,USB_MENU,USB_CONFIRM} page=HOME;
-enum Action {GO_SCAN=1,GO_AUDIO,GO_TOUCH,BACK,RESCAN,SAVE,PREV,NEXT,LISTEN,RECORD,STOP,RESET_TOUCH,GO_BT,BT_SCAN,BT_CANCEL,BT_DISCONNECT,BT_PREV,BT_NEXT,BT_ROW_0,BT_ROW_1,BT_LISTEN,BT_RECORD,GO_MIC,GO_RX,RX_RETRY,RX_LISTEN,RX_RECORD,GO_ALSA,GO_USB,USB_HOST,USB_ENABLE,USB_RESTORE,USB_CAPTURE,USB_RESCAN};
+enum Action {GO_SCAN=1,GO_AUDIO,GO_TOUCH,BACK,RESCAN,SAVE,PREV,NEXT,LISTEN,RECORD,STOP,RESET_TOUCH,GO_BT,BT_SCAN,BT_CANCEL,BT_DISCONNECT,BT_PREV,BT_NEXT,BT_ROW_0,BT_ROW_1,BT_LISTEN,BT_RECORD,GO_MIC,GO_RX,RX_RETRY,RX_LISTEN,RX_RECORD,GO_ALSA,GO_USB,USB_HOST,USB_ENABLE,USB_RESTORE,USB_CAPTURE,USB_RESCAN,USB_SAVE};
 static void draw(void);
 static void event(lv_event_t *e);
 static void show(enum Page p){page=p;notice[0]=0;dirty=true;}
@@ -145,6 +146,10 @@ static void save(void)
         report_add(&report,"\nBluetooth: %s\nConnected address: %s\nLast selected address: %s\nAdvertised remote service UUIDs (not negotiated formats):\n%s\n",
             bt.status,bt.connected[0]?bt.connected:"none",bt.last[0]?bt.last:"none",bt.profiles[0]?bt.profiles:"not available");
     if(touch_summary[0])report_add(&report,"\n%s",touch_summary);
+    if(usb_role.path[0]||usb_role.message[0]||page==USB_MENU){
+        report_add(&report,"\nUDC safety check: %s; confirmed idle: %s\n",usb_role.udc_state,usb_role.unattached?"yes":"no");
+        usb_diag_append(&report,SCAN_ROOT);
+    }
     char name[80];int err=save_report(&report,CARD_ROOT,name,sizeof name);
     if(err)snprintf(notice,sizeof notice,"Save failed: %.90s",strerror(err));
     else snprintf(notice,sizeof notice,"Saved %s",name);
@@ -226,7 +231,8 @@ static void event(lv_event_t *e)
     case GO_AUDIO:show(AUDIO_CHOICE);break;
     case GO_ALSA:usb_only=false;scan_now();show(CAPTURE_LIST);break;
     case GO_USB:usb_role_probe(&usb_role,SCAN_ROOT);scan_now();show(USB_MENU);break;
-    case USB_RESCAN:usb_role_probe(&usb_role,SCAN_ROOT);scan_now();dirty=true;break;
+    case USB_RESCAN:usb_role_probe(&usb_role,SCAN_ROOT);scan_now();notice[0]=0;dirty=true;break;
+    case USB_SAVE:usb_role_probe(&usb_role,SCAN_ROOT);scan_now();save();break;
     case USB_HOST:show(USB_CONFIRM);break;
     case USB_ENABLE:usb_role_host(&usb_role,SCAN_ROOT);scan_now();show(USB_MENU);break;
     case USB_RESTORE:usb_role_restore(&usb_role);usb_role_probe(&usb_role,SCAN_ROOT);scan_now();dirty=true;break;
@@ -329,15 +335,17 @@ static void draw(void)
         break;
     case USB_MENU:
         label("USB microphone",0,-86,252,MINT,false);
-        snprintf(text,sizeof text,"Role: %s%s\nUSB audio interfaces: %u\nUSB capture nodes: %u",
-            usb_role.role,usb_role.changed?" (temporary)":"",scan.usb_audio,scan.usb_captures);
+        snprintf(text,sizeof text,"Role: %s%s\nUDC: %.20s\nUSB audio: %u / inputs: %u",
+            usb_role.role,usb_role.changed?" (temporary)":"",usb_role.udc_state,scan.usb_audio,scan.usb_captures);
         label(text,0,-43,280,WHITE,true);
-        if(usb_role.changed&&(!usb_role.message[0]||strstr(usb_role.message,"Host enabled")))label("Unplug mic before restoring role",0,-3,280,GOLD,true);
+        if(notice[0])label(notice,0,-3,280,GOLD,true);
+        else if(usb_role.changed&&(!usb_role.message[0]||strstr(usb_role.message,"Host enabled")))label("Unplug mic before restoring role",0,-3,280,GOLD,true);
         else if(usb_role.message[0])label(usb_role.message,0,-3,280,GOLD,true);
         if(usb_role.changed)button("Restore USB role",0,38,250,42,USB_RESTORE,PANEL);
         else if(strcmp(usb_role.role,"host")&&usb_role.writable)button("Try USB host mode",0,38,252,42,USB_HOST,MINT);
         else label(!strcmp(usb_role.role,"host")?"Connect USB-C microphone":"Host switch unavailable",0,38,250,GOLD,true);
-        button("Rescan",0,85,236,43,USB_RESCAN,PANEL);
+        button("Rescan",-69,85,116,43,USB_RESCAN,PANEL);
+        button("Save report",61,85,138,43,USB_SAVE,MINT);
         button("Test USB input",0,131,202,42,USB_CAPTURE,MINT);
         break;
     case USB_CONFIRM:

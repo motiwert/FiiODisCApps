@@ -1,6 +1,7 @@
 #include "diagnostics.h"
 #include "capture.h"
 #include "usb_role.h"
+#include "usb_diag.h"
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -50,6 +51,31 @@ int main(void)
     file(rolepath,"device\n");file(statepath,"configured\n");
     UsbRole usb={0};usb_role_probe(&usb,".");assert(!strcmp(usb.role,"device")&&!usb.unattached);
     assert(!usb_role_host(&usb,".")&&!usb.changed);
+    file(statepath,"powered\n");
+    assert(!usb_role_host(&usb,".")&&!usb.changed&&!strcmp(usb.udc_state,"powered"));
+    dir("sys/class/typec");dir("sys/class/typec/port0");
+    file("sys/class/typec/port0/data_role","[device] host\n");
+    dir("sys/class/extcon");dir("sys/class/extcon/extcon0");
+    file("sys/class/extcon/extcon0/state","USB=0\nUSB-HOST=0\n");
+    dir("sys/class/power_supply");dir("sys/class/power_supply/usb");
+    file("sys/class/power_supply/usb/online","0\n");
+    dir("sys/class/regulator");dir("sys/class/regulator/regulator0");
+    file("sys/class/regulator/regulator0/name","usb-vbus\n");
+    file("sys/class/regulator/regulator0/state","disabled\n");
+    file("proc/interrupts","17: 3 dwc_otg\n18: 1 unrelated\n");
+    file("proc/modules","snd_usb_audio 999 0 - Live 0000\nprivate-module 1 1 - Live 0000\n");
+    FILE *kernel=fopen("test-usb-kernel-log.txt","w");assert(kernel);
+    fputs("usb oldest record\n",kernel);
+    for(unsigned i=0;i<70;i++)fprintf(kernel,"[ %u.0 ] dwc_otg state %u\n",i,i);
+    fputs("usb serial number PRIVATE-USB-ID\nnot relevant PRIVATE-UNRELATED\n[ 99 ] vbus unavailable\n",kernel);
+    fclose(kernel);
+    scan_system(&s,".",NULL);usb_diag_append(&s,".");
+    assert(strstr(s.text,"Advanced USB diagnostics"));
+    assert(strstr(s.text,"/state: powered")&&strstr(s.text,"data_role: [device] host")&&strstr(s.text,"USB-HOST=0"));
+    assert(strstr(s.text,"/usb/online: 0")&&strstr(s.text,"usb-vbus")&&strstr(s.text,"state: disabled"));
+    assert(strstr(s.text,"17: 3 dwc_otg")&&strstr(s.text,"snd_usb_audio")&&strstr(s.text,"[ 99 ] vbus unavailable"));
+    assert(!strstr(s.text,"PRIVATE-USB-ID")&&!strstr(s.text,"PRIVATE-UNRELATED")&&!strstr(s.text,"usb oldest record")&&!strstr(s.text,"private-module"));
+    usb_role_probe(&usb,".");assert(!strcmp(usb.role,"device")&&!strcmp(usb.udc_state,"powered")&&!usb.unattached);
     file(statepath,"not attached\n");assert(usb_role_host(&usb,".")&&usb.changed&&!strcmp(usb.role,"host"));
     assert(usb_role_restore(&usb)&&!usb.changed&&!strcmp(usb.role,"device"));
     file(rolepath,"host\n");assert(usb_role_host(&usb,".")&&!usb.changed&&usb_role_restore(&usb));

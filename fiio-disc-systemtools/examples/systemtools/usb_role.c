@@ -12,18 +12,24 @@ static bool read_value(const char *path,char *s,size_t n){
     return ok;
 }
 static bool valid(const char *s){return !strcmp(s,"host")||!strcmp(s,"device")||!strcmp(s,"none");}
-static bool unattached(const char *root){
+static bool unattached(UsbRole *u,const char *root){
     char path[PATH_MAX],s[64];glob_t g={0};bool ok=false;
+    strcpy(u->udc_state,"unavailable");
     int n=snprintf(path,sizeof path,"%s/sys/class/udc/*/state",root);
     if(n>=0&&(size_t)n<sizeof path&&!glob(path,0,NULL,&g)&&g.gl_pathc){
-        ok=true;for(size_t i=0;i<g.gl_pathc;i++)
-            if(!read_value(g.gl_pathv[i],s,sizeof s)||strcmp(s,"not attached"))ok=false;
+        ok=true;for(size_t i=0;i<g.gl_pathc;i++){
+            if(!read_value(g.gl_pathv[i],s,sizeof s)){ok=false;strcpy(s,"unavailable");}
+            if(!i)strcpy(u->udc_state,s);
+            else if(strcmp(u->udc_state,s))strcpy(u->udc_state,"mixed");
+            if(strcmp(s,"not attached"))ok=false;
+        }
     }
     globfree(&g);return ok;
 }
 void usb_role_probe(UsbRole *u,const char *root){
     char path[PATH_MAX];glob_t g={0};
     u->writable=false;u->unattached=false;strcpy(u->role,"unknown");
+    u->unattached=unattached(u,root);
     int n=snprintf(path,sizeof path,"%s/sys/class/usb_role/*/role",root);
     if(!u->changed){
         u->path[0]=0;
@@ -32,7 +38,7 @@ void usb_role_probe(UsbRole *u,const char *root){
         globfree(&g);
     }
     if(u->path[0]&&read_value(u->path,u->role,sizeof u->role)&&valid(u->role)){
-        u->writable=!access(u->path,W_OK);u->unattached=unattached(root);
+        u->writable=!access(u->path,W_OK);
     }else strcpy(u->role,"unknown");
 }
 static bool set(UsbRole *u,const char *value){
